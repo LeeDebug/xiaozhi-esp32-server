@@ -1,6 +1,6 @@
 <template>
   <div class="device-geo-map" :class="{ 'is-fill': fill }">
-    <div class="map-head">
+    <div v-if="!fill" class="map-head">
       <div class="map-title">
         <span class="title-text">{{ $t('deviceGeo.title') }}</span>
         <span class="total-chip">{{ $t('deviceGeo.total', { count: devices.length }) }}</span>
@@ -8,21 +8,53 @@
           {{ $t('deviceGeo.unlocated', { count: unlocatedCount }) }}
         </span>
       </div>
+    </div>
+    <div class="map-head" :class="{ 'is-board': fill }">
       <div class="map-crumbs">
-        <span class="crumb" :class="{ active: !hasSel }" @click="goTo(0)">{{ $t('deviceGeo.country') }}</span>
+        <span class="crumb crumb-root" :class="{ active: !hasSel }" @click="goTo(0)">{{ $t('deviceGeo.country') }}</span>
         <template v-for="(crumb, index) in path">
           <i :key="'s' + index" class="el-icon-arrow-right crumb-sep"></i>
           <span :key="'c' + index" class="crumb" :class="{ active: index === path.length - 1 }"
             @click="goTo(index + 1)">{{ crumb.name }}</span>
         </template>
-        <el-button v-if="hasSel" type="text" size="mini" class="reset-btn" @click="goTo(0)">
+        <el-button v-if="hasSel && !fill" type="text" size="mini" class="reset-btn" @click="goTo(0)">
           {{ $t('deviceGeo.reset') }}
         </el-button>
+        <span v-if="fill && unlocatedCount > 0" class="unlocated-inline" :title="$t('deviceGeo.unlocatedTip')">
+          {{ $t('deviceGeo.unlocated', { count: unlocatedCount }) }}
+        </span>
+      </div>
+      <div v-if="fill" class="zoom-group">
+        <button type="button" class="zoom-btn" @click="zoomBy(1.25)"><i class="el-icon-plus"></i></button>
+        <button type="button" class="zoom-btn" @click="zoomBy(0.8)"><i class="el-icon-minus"></i></button>
+        <button type="button" class="zoom-btn" @click="resetView"><i class="el-icon-rank"></i></button>
       </div>
     </div>
     <div class="map-body">
-      <div ref="chart" class="map-canvas" v-loading="mapLoading"></div>
-      <div class="map-side">
+      <div class="map-stage">
+        <div ref="chart" class="map-canvas" v-loading="mapLoading"></div>
+        <div v-if="fill" class="map-legend">
+          <span class="legend-label">{{ legendTitle }}</span>
+          <div class="legend-track">
+            <i :style="{ background: legendGradient }"></i>
+            <div class="legend-scale">
+              <span>{{ legendMaxText }}</span>
+              <span>{{ legendMidText }}</span>
+              <span>{{ legendZeroText }}</span>
+            </div>
+          </div>
+        </div>
+        <div v-if="fill && overlayRanks.length" class="map-overlay">
+          <p class="overlay-title">{{ sideTitle }}</p>
+          <button v-for="item in overlayRanks" :key="item.name" type="button" class="overlay-row"
+            @click="selectFeature(item.name)">
+            <span class="overlay-name" :class="{ current: item.selected }">{{ item.name }}</span>
+            <span class="overlay-bar"><i :style="{ width: item.percent + '%' }"></i></span>
+            <span class="overlay-count">{{ item.count }}</span>
+          </button>
+        </div>
+      </div>
+      <div v-if="!fill" class="map-side">
         <div class="side-title">{{ sideTitle }}</div>
         <ul v-if="rankList.length" class="rank-list">
           <li v-for="item in rankList" :key="item.name" class="rank-item" :class="{ selected: item.selected }"
@@ -44,7 +76,7 @@ import * as echarts from 'echarts/core';
 import { MapChart } from 'echarts/charts';
 import { TooltipComponent, VisualMapComponent, GeoComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
-import { countByLevel, countFor, countUnlocated, hasSelection, isSameName } from '@/utils/deviceRegion.mjs';
+import { countByLevel, countFor, countUnlocated, hasSelection, isSameName, matchesSelection, normalizeRegionName } from '@/utils/deviceRegion.mjs';
 import { COUNTRY_CODE as COUNTRY, MUNICIPALITY_CODES, loadGeo } from '@/utils/geoLoader';
 
 echarts.use([MapChart, TooltipComponent, VisualMapComponent, GeoComponent, CanvasRenderer]);
@@ -83,12 +115,15 @@ export default {
     value: { type: Object, default: () => ({}) },
     // 占满父容器高度（独立分析页使用）；默认为固定高度的紧凑模式
     fill: { type: Boolean, default: false },
+    // 地图着色：count 设备数 / fault 故障占比 / new 近 7 日新增
+    colorMode: { type: String, default: 'count' },
   },
   data() {
     return {
       chart: null,
       mapLoading: false,
       loadError: '',
+      viewZoom: 1,
       // 当前展示的地图：{ code, level }
       current: { code: COUNTRY, level: 'province' },
       // 当前地图里各要素的元信息：[{ name, adcode, hasChildren }]
@@ -152,9 +187,69 @@ export default {
       const max = list.length ? list[0].count : 1;
       return list.map((f) => ({ ...f, percent: Math.max(6, Math.round((f.count / max) * 100)) }));
     },
+    overlayRanks() {
+      return this.rankList.slice(0, 4);
+    },
+    palette() {
+      const map = {
+        fault: { light: '#FEE2E2', dark: '#EF4444', area: '#FEF2F2' },
+        new: { light: '#D1FAE5', dark: '#10B981', area: '#ECFDF5' },
+        count: { light: '#FFE8CC', dark: '#FF7D00', area: '#FFF3E6' },
+      };
+      return map[this.colorMode] || map.count;
+    },
+    legendTitle() {
+      if (this.colorMode === 'fault') return this.$t('deviceGeo.legendFault');
+      if (this.colorMode === 'new') return this.$t('deviceGeo.legendNew');
+      return this.$t('deviceGeo.deviceCount');
+    },
+    legendGradient() {
+      return `linear-gradient(to bottom, ${this.palette.dark}, ${this.palette.light})`;
+    },
+    legendMax() {
+      if (!this.features.length) return 1;
+      const max = Math.max(0, ...this.features.map((feature) => this.metricOf(this.statsFor(feature.name)) || 0));
+      return max || 1;
+    },
+    legendMaxText() {
+      return this.formatMetric(this.legendMax);
+    },
+    legendMidText() {
+      return this.formatMetric(this.legendMax / 2);
+    },
+    legendZeroText() {
+      return this.formatMetric(0);
+    },
+    // 当前地图各区域的在线 / 离线 / 故障 / 新增，供着色和悬浮提示使用
+    regionStats() {
+      const level = this.current.level;
+      const now = Date.now();
+      const week = 7 * 24 * 60 * 60 * 1000;
+      const result = new Map();
+      for (const device of this.devices || []) {
+        if (!matchesSelection(device, this.parentSelection)) continue;
+        const raw = device[level];
+        const key = this.regionKey(level, raw);
+        if (!key) continue;
+        let entry = result.get(key);
+        if (!entry) {
+          entry = { name: String(raw).trim(), count: 0, online: 0, offline: 0, fault: 0, fresh: 0 };
+          result.set(key, entry);
+        }
+        entry.count += 1;
+        if (device.status === 'online') entry.online += 1;
+        else if (device.status === 'fault') entry.fault += 1;
+        else entry.offline += 1;
+        if (device.createdAt && now - device.createdAt <= week && now >= device.createdAt) entry.fresh += 1;
+      }
+      return result;
+    },
   },
   watch: {
     devices() {
+      this.render();
+    },
+    colorMode() {
       this.render();
     },
     // 选中被外部清空（例如父组件的“清除筛选”）时，地图回到全国
@@ -232,6 +327,7 @@ export default {
             // n 是子节点数；区县层级没有更下级
             hasChildren: target.level !== 'district' && Number(f.properties.n || 0) > 0,
           }));
+        this.viewZoom = 1;
         this.render();
       } catch (e) {
         if (token !== this.loadToken) return;
@@ -285,33 +381,109 @@ export default {
       this.showMap();
     },
 
+    zoomBy(factor) {
+      this.viewZoom = Math.min(6, Math.max(0.8, Math.round(this.viewZoom * factor * 100) / 100));
+      if (this.chart) this.chart.setOption({ series: [{ zoom: this.viewZoom }] });
+    },
+
+    resetView() {
+      this.viewZoom = 1;
+      this.render();
+    },
+
+    regionKey(level, name) {
+      if (name === null || name === undefined) return '';
+      const text = String(name).trim();
+      if (!text) return '';
+      return level === 'district' ? text : normalizeRegionName(text);
+    },
+
+    statsFor(name) {
+      const empty = { name, count: 0, online: 0, offline: 0, fault: 0, fresh: 0 };
+      const entry = this.regionStats.get(this.regionKey(this.current.level, name));
+      return entry || empty;
+    },
+
+    metricOf(stats) {
+      if (!stats) return 0;
+      if (this.colorMode === 'fault') {
+        if (!stats.count) return 0;
+        return Math.round((stats.fault / stats.count) * 1000) / 10;
+      }
+      if (this.colorMode === 'new') return stats.fresh || 0;
+      return stats.count || 0;
+    },
+
+    formatMetric(value) {
+      const n = Number(value) || 0;
+      if (this.colorMode === 'fault') {
+        const text = Math.abs(n - Math.round(n)) < 0.05 ? String(Math.round(n)) : n.toFixed(1);
+        return `${text}%`;
+      }
+      return String(Math.round(n));
+    },
+
+    formatTooltip(params) {
+      if (!params || !params.name) return '';
+      const stats = this.statsFor(params.name);
+      const rate = stats.count ? ((stats.online / stats.count) * 100).toFixed(1) : '0.0';
+      const extra = this.colorMode === 'fault'
+        ? `${this.$t('deviceGeo.legendFault')}：<b>${this.formatMetric(this.metricOf(stats))}</b><br/>`
+        : this.colorMode === 'new'
+          ? `${this.$t('deviceGeo.legendNew')}：<b>${stats.fresh}</b><br/>`
+          : '';
+      return `<div style="font-weight:600;margin-bottom:6px">${params.name}</div>
+        <div style="font-size:12px;line-height:1.8">
+          ${extra}
+          ${this.$t('deviceGeo.deviceCount')}：<b>${stats.count}</b><br/>
+          ${this.$t('deviceGeo.tooltipOnline')}：<span style="color:#10B981">${stats.online}</span><br/>
+          ${this.$t('deviceGeo.tooltipOffline')}：<span style="color:#9CA3AF">${stats.offline}</span><br/>
+          ${this.$t('deviceGeo.tooltipFault')}：<span style="color:#EF4444">${stats.fault}</span><br/>
+          ${this.$t('deviceGeo.tooltipRate')}：<b>${rate}%</b>
+        </div>`;
+    },
+
     render() {
       if (!this.chart || !this.features.length) return;
       const level = this.current.level;
-      const data = this.features.map((f) => ({
-        name: f.name,
-        value: countFor(this.counts, f.name, level),
-        selected: !!this.value[level] && isSameName(level, f.name, this.value[level]),
-      }));
-      const maxValue = Math.max(1, ...data.map((d) => d.value));
+      const palette = this.palette;
       const css = getComputedStyle(document.documentElement);
-      const primary = (css.getPropertyValue('--sys-primary') || '#eb6800').trim();
+      const cssPrimary = (css.getPropertyValue('--sys-primary') || '#eb6800').trim();
+      const primary = this.fill ? palette.dark : cssPrimary;
+      const data = this.features.map((f) => {
+        const stats = this.statsFor(f.name);
+        return {
+          name: f.name,
+          value: this.metricOf(stats),
+          selected: !!this.value[level] && isSameName(level, f.name, this.value[level]),
+        };
+      });
+      const maxValue = Math.max(1, ...data.map((d) => d.value || 0));
       this.chart.setOption(
         {
+          backgroundColor: 'transparent',
           tooltip: {
             trigger: 'item',
-            formatter: (p) => `${p.name}<br/>${this.$t('deviceGeo.deviceCount')}: ${p.value || 0}`,
+            appendToBody: true,
+            backgroundColor: 'rgba(255, 255, 255, 0.96)',
+            borderColor: '#F3E8D7',
+            textStyle: { color: '#1F2937', fontSize: 12 },
+            padding: [10, 14],
+            formatter: (p) => this.formatTooltip(p),
           },
           visualMap: {
+            show: !this.fill,
             min: 0,
             max: maxValue,
             left: 12,
             bottom: 12,
             itemWidth: 12,
             itemHeight: 90,
-            text: [String(maxValue), '0'],
+            text: [this.formatMetric(maxValue), this.formatMetric(0)],
             calculable: false,
-            inRange: { color: ['#fdf1e6', '#f7c69e', primary] },
+            inRange: {
+              color: this.fill ? [palette.light, palette.dark] : ['#fdf1e6', '#f7c69e', primary],
+            },
             textStyle: { color: '#8a93b8', fontSize: 11 },
           },
           series: [
@@ -323,10 +495,10 @@ export default {
                 ? { layoutCenter: this.layoutCenter, layoutSize: this.layoutSize, aspectScale: 0.85 }
                 : {}),
               // 各层级都允许拖动；只开拖动不开滚轮缩放，避免影响页面滚动。
-              // center/zoom 每次显式复位，否则上一级拖过的位置会带到下一级地图
+              // center 每次显式复位，否则上一级拖过的位置会带到下一级地图。zoom 保留用户按钮缩放。
               roam: 'move',
               center: null,
-              zoom: 1,
+              zoom: this.viewZoom,
               selectedMode: 'single',
               // 全国、省、市、区县各层级都显示名称（实测全部显示时密集区域会有少量重叠，
               // 开启自动隐藏重叠会在全国层级隐藏约 4 个省，因此不开，重叠处可拖动查看）。
@@ -334,15 +506,24 @@ export default {
               label: {
                 show: true,
                 fontSize: 10,
-                color: '#2c3354',
+                color: '#1F2937',
                 textBorderColor: '#ffffff',
                 textBorderWidth: 2,
               },
-              itemStyle: { areaColor: '#f6f7fb', borderColor: '#ffffff', borderWidth: 0.8 },
-              emphasis: {
-                label: { color: '#2c3354' },
-                itemStyle: { areaColor: '#f3a161' },
+              itemStyle: {
+                areaColor: this.fill ? palette.area : '#f6f7fb',
+                borderColor: '#ffffff',
+                borderWidth: 1,
               },
+              emphasis: this.fill
+                ? {
+                  label: { color: '#ffffff', textBorderColor: primary },
+                  itemStyle: { areaColor: primary },
+                }
+                : {
+                  label: { color: '#2c3354' },
+                  itemStyle: { areaColor: '#f3a161' },
+                },
               select: {
                 // 选中区域的文字是白色，必须把描边改成选中底色，否则继承基础的白色描边会变成白字白边看不见
                 label: { color: '#ffffff', textBorderColor: primary },
@@ -354,6 +535,10 @@ export default {
         },
         true,
       );
+      this.$emit('view-change', {
+        level,
+        ranks: this.rankList,
+      });
     },
   },
 };
@@ -440,6 +625,14 @@ export default {
 .map-body {
   display: flex;
   gap: 12px;
+  min-height: 0;
+}
+
+.map-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
 }
 
 .map-canvas {
@@ -448,39 +641,192 @@ export default {
   height: 280px;
 }
 
-// 占满模式：组件撑满父容器，地图占据标题栏之外的全部高度，右侧排行也跟着加高
+.map-head.is-board {
+  margin-bottom: 8px;
+
+  .crumb {
+    font-size: 14px;
+    color: #6b7280;
+  }
+
+  .crumb-root:not(.active) {
+    color: #ff7d00;
+    font-weight: 500;
+  }
+
+  .crumb.active {
+    color: #1f2937;
+  }
+}
+
+.unlocated-inline {
+  margin-left: 10px;
+  padding: 1px 8px;
+  font-size: 12px;
+  color: #9ca3af;
+  background: #f3f4f6;
+  border-radius: 10px;
+  cursor: help;
+}
+
+.zoom-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.zoom-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid #f3e8d7;
+  border-radius: 6px;
+  background: #fff;
+  color: #6b7280;
+  cursor: pointer;
+
+  &:hover {
+    background: #fff7ed;
+    color: #ff7d00;
+  }
+}
+
+.map-legend {
+  position: absolute;
+  left: 56px;
+  bottom: 16px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.legend-label {
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.legend-track {
+  position: relative;
+  width: 12px;
+  height: 96px;
+
+  i {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 2px;
+  }
+}
+
+.legend-scale {
+  position: absolute;
+  left: -36px;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 32px;
+  height: 100%;
+  font-size: 10px;
+  color: #9ca3af;
+  text-align: right;
+}
+
+.map-overlay {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  z-index: 2;
+  width: 188px;
+}
+
+.overlay-title {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.overlay-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+
+.overlay-name {
+  width: 64px;
+  overflow: hidden;
+  font-size: 12px;
+  color: #6b7280;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &.current {
+    color: #ff7d00;
+    font-weight: 500;
+  }
+}
+
+.overlay-bar {
+  flex: 1;
+  height: 6px;
+  margin: 0 8px;
+  overflow: hidden;
+  background: #ffedd5;
+  border-radius: 999px;
+
+  i {
+    display: block;
+    height: 100%;
+    background: #ff7d00;
+    border-radius: 999px;
+  }
+}
+
+.overlay-count {
+  width: 24px;
+  font-size: 12px;
+  color: #1f2937;
+  text-align: right;
+}
+
+// 占满模式：组件撑满父容器，地图占据标题栏之外的全部高度
 .device-geo-map.is-fill {
-  // 用 flex 链路而不是百分比高度：父元素是 flex 子项且没有显式高度时，
-  // height: 100% 会退化为 auto，地图就停在 min-height 不会随屏幕变大
   display: flex;
   flex: 1;
   flex-direction: column;
   width: 100%;
+  height: 100%;
   min-height: 0;
   margin-bottom: 0;
   padding: 0;
   border: none;
+  background: transparent;
 
   .map-body {
     flex: 1;
     min-height: 0;
   }
 
+  .map-stage {
+    overflow: hidden;
+    background: #fffbf5;
+    border-radius: 12px;
+  }
+
   .map-canvas {
-    // 画布绝对定位铺满 flex 子项，高度完全由父级分配
-    position: relative;
+    position: absolute;
+    inset: 0;
     height: auto;
-    min-height: 420px;
-  }
-
-  .map-side {
-    width: 300px;
     min-height: 0;
-  }
-
-  .rank-list {
-    flex: 1;
-    max-height: none;
   }
 }
 
