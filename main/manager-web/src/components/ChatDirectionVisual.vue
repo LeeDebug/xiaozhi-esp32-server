@@ -1,126 +1,187 @@
 <template>
-  <!-- 会话内容分析丨高频方向：AI 分析记录的可视化视图。数据来自大模型输出的 JSON，任何字段都可能为 null，渲染时一律容错 -->
+  <!-- 会话内容分析丨高频方向：AI 分析记录的可视化视图。数据来自大模型输出的 JSON，任何字段都可能为 null -->
   <div class="cdv">
-    <div class="cdv-cards">
-      <div class="cdv-card cdv-card-primary">
-        <div class="cdv-label">{{ $t('chatDirection.visualTop') }}</div>
-        <div class="cdv-value">{{ text(top.name) }}</div>
-        <div class="cdv-sub">
-          {{ $t('chatDirection.visualRatio') }}：{{ ratioText(top.ratio) }}
-          <span v-if="num(top.count) !== null"> · {{ $t('chatDirection.visualCount') }}：{{ num(top.count) }}</span>
-        </div>
-      </div>
-      <div class="cdv-card">
-        <div class="cdv-label">{{ $t('chatDirection.visualTotal') }}</div>
-        <div class="cdv-value">{{ num(data.totalQuestions) === null ? '-' : num(data.totalQuestions) }}</div>
-      </div>
-      <div class="cdv-card">
-        <div class="cdv-label">{{ $t('chatDirection.visualDirectionCount') }}</div>
-        <div class="cdv-value">{{ directions.length }}</div>
-      </div>
-      <div class="cdv-card">
-        <div class="cdv-label">{{ $t('chatDirection.visualRegionCount') }}</div>
-        <div class="cdv-value">{{ regions.length }}</div>
-      </div>
+    <div v-if="data.summary" class="cdv-conclusion">
+      <h3 class="cdv-conclusion-title">
+        <i class="el-icon-discover"></i>
+        {{ $t('chatDirection.coreConclusion') }}
+      </h3>
+      <p class="cdv-conclusion-text">{{ data.summary }}</p>
+      <p class="cdv-conclusion-meta">
+        {{ $t('chatDirection.sampleNote') }}：
+        <template v-if="num(data.totalQuestions) !== null">
+          {{ $t('chatDirection.visualTotal') }} {{ num(data.totalQuestions) }} {{ $t('chatDirection.statUnitMessages') }}
+        </template>
+        <template v-if="regions.length">
+          · {{ $t('chatDirection.visualRegionCount') }} {{ regions.length }}
+        </template>
+        <template v-if="quality.notes"> · {{ quality.notes }}</template>
+      </p>
     </div>
 
-    <div v-if="data.summary" class="cdv-block">
-      <div class="cdv-title">{{ $t('chatDirection.visualSummary') }}</div>
-      <div class="cdv-text">{{ data.summary }}</div>
-    </div>
-
-    <div class="cdv-grid">
-      <div class="cdv-block">
-        <div class="cdv-title">{{ $t('chatDirection.visualPie') }}</div>
-        <div v-if="pieData.length" ref="pie" class="cdv-chart"></div>
-        <div v-else class="cdv-empty">{{ $t('chatDirection.visualNoData') }}</div>
+    <section class="cdv-section">
+      <div class="cdv-section-head">
+        <h3>{{ $t('chatDirection.visualSuggestions') }}</h3>
+        <div v-if="suggestions.length" class="cdv-pills">
+          <button type="button" class="cdv-pill" :class="{ on: priorityFilter === 'all' }" @click="priorityFilter = 'all'">
+            {{ $t('chatDirection.priorityAll') }}
+          </button>
+          <button type="button" class="cdv-pill" :class="{ on: priorityFilter === 'high' }" @click="priorityFilter = 'high'">
+            {{ $t('chatDirection.priorityHigh') }}
+          </button>
+          <button type="button" class="cdv-pill" :class="{ on: priorityFilter === 'mid' }" @click="priorityFilter = 'mid'">
+            {{ $t('chatDirection.priorityMid') }}
+          </button>
+          <button type="button" class="cdv-pill" :class="{ on: priorityFilter === 'low' }" @click="priorityFilter = 'low'">
+            {{ $t('chatDirection.priorityLow') }}
+          </button>
+        </div>
       </div>
-      <div class="cdv-block">
-        <div class="cdv-title">{{ $t('chatDirection.visualBar') }}</div>
-        <div v-if="barData.length" ref="bar" class="cdv-chart"></div>
-        <div v-else class="cdv-empty">{{ $t('chatDirection.visualNoData') }}</div>
-      </div>
-    </div>
-
-    <div class="cdv-block">
-      <div class="cdv-title">{{ $t('chatDirection.visualRegion') }}</div>
-      <div v-if="regionChart.regions.length && regionChart.series.length" ref="region" class="cdv-chart cdv-chart-tall"
-        :style="{ height: Math.max(260, regionChart.regions.length * 42 + 80) + 'px' }"></div>
-      <div v-else class="cdv-empty">{{ $t('chatDirection.visualNoData') }}</div>
-      <el-table v-if="regions.length" :data="regions" size="mini" border class="cdv-table">
-        <el-table-column :label="$t('chatDirection.province')" width="120">
-          <template slot-scope="s">{{ text(s.row.name) }}</template>
-        </el-table-column>
-        <el-table-column :label="$t('chatDirection.colMessages')" width="90" align="center">
-          <template slot-scope="s">{{ num(s.row.questionCount) === null ? '-' : num(s.row.questionCount) }}</template>
-        </el-table-column>
-        <el-table-column :label="$t('chatDirection.visualTop')" width="140">
-          <template slot-scope="s">{{ text(s.row.topDirection) }}</template>
-        </el-table-column>
-        <el-table-column :label="$t('chatDirection.visualKeywords')" min-width="160">
-          <template slot-scope="s">
-            <el-tag v-for="(k, i) in list(s.row.keywords)" :key="i" size="mini" effect="plain" class="cdv-tag">{{ k }}</el-tag>
-            <span v-if="!list(s.row.keywords).length">-</span>
-          </template>
-        </el-table-column>
-        <el-table-column :label="$t('chatDirection.visualDifference')" min-width="200">
-          <template slot-scope="s">{{ text(s.row.difference) }}</template>
-        </el-table-column>
-      </el-table>
-    </div>
-
-    <div v-if="directions.length" class="cdv-block">
-      <div class="cdv-title">{{ $t('chatDirection.visualDirections') }}</div>
-      <div v-for="(d, i) in directions" :key="i" class="cdv-direction">
-        <div class="cdv-direction-head">
-          <span class="cdv-rank">#{{ num(d.rank) === null ? i + 1 : num(d.rank) }}</span>
-          <span class="cdv-direction-name">{{ text(d.name) }}</span>
-          <span class="cdv-direction-ratio">{{ ratioText(d.ratio) }}</span>
-        </div>
-        <el-progress v-if="num(d.ratio) !== null" :percentage="clamp(num(d.ratio))" :show-text="false" :stroke-width="6" />
-        <div v-if="d.description" class="cdv-desc">{{ d.description }}</div>
-        <div v-if="list(d.keywords).length" class="cdv-line">
-          <el-tag v-for="(k, j) in list(d.keywords)" :key="j" size="mini" effect="plain" class="cdv-tag">{{ k }}</el-tag>
-        </div>
-        <ul v-if="list(d.representativeQuestions).length" class="cdv-questions">
-          <li v-for="(q, j) in list(d.representativeQuestions)" :key="j">{{ q }}</li>
-        </ul>
-      </div>
-    </div>
-
-    <div class="cdv-block">
-      <div class="cdv-title">{{ $t('chatDirection.visualSuggestions') }}</div>
-      <div v-if="!suggestions.length" class="cdv-empty">{{ $t('chatDirection.visualNoData') }}</div>
-      <div v-for="(s, i) in suggestions" :key="i" class="cdv-suggestion">
-        <div class="cdv-direction-head">
-          <span class="cdv-rank">{{ num(s.rank) === null ? i + 1 : num(s.rank) }}</span>
-          <span class="cdv-direction-name">{{ text(s.title) }}</span>
-          <el-tag v-if="s.priority" size="mini" :type="priorityType(s.priority)">{{ s.priority }}</el-tag>
-        </div>
-        <div class="cdv-desc">{{ text(s.content) }}</div>
-        <div v-if="s.targetDirection || s.targetRegion" class="cdv-meta">
-          <span v-if="s.targetDirection">{{ $t('chatDirection.visualTargetDirection') }}：{{ s.targetDirection }}</span>
-          <span v-if="s.targetRegion">{{ $t('chatDirection.visualTargetRegion') }}：{{ s.targetRegion }}</span>
-        </div>
+      <div v-if="!filteredSuggestions.length" class="cdv-card cdv-empty">{{ $t('chatDirection.visualNoData') }}</div>
+      <div v-else class="cdv-suggest-grid">
+        <article v-for="(s, i) in filteredSuggestions" :key="i" class="cdv-suggest" :class="'is-' + priorityLevel(s.priority)">
+          <div class="cdv-suggest-top">
+            <span class="cdv-num" :class="'is-' + priorityLevel(s.priority)">{{ num(s.rank) === null ? i + 1 : num(s.rank) }}</span>
+            <h4>{{ text(s.title) }}</h4>
+            <span v-if="s.priority" class="cdv-pri" :class="'is-' + priorityLevel(s.priority)">{{ priorityLabel(s.priority) }}</span>
+          </div>
+          <p class="cdv-suggest-body">{{ text(s.content) }}</p>
+          <div v-if="s.targetDirection || s.targetRegion" class="cdv-tags">
+            <span v-if="s.targetDirection">{{ $t('chatDirection.visualTargetDirection') }}：{{ s.targetDirection }}</span>
+            <span v-if="s.targetRegion">{{ $t('chatDirection.visualTargetRegion') }}：{{ s.targetRegion }}</span>
+          </div>
+        </article>
       </div>
       <div v-if="data.comprehensiveAdvice" class="cdv-advice">
         <b>{{ $t('chatDirection.visualAdvice') }}：</b>{{ data.comprehensiveAdvice }}
       </div>
-    </div>
+    </section>
 
-    <el-alert v-if="quality.notes || quality.sufficient === false" class="cdv-alert"
-      :type="quality.sufficient === false ? 'warning' : 'info'" show-icon :closable="false"
-      :title="$t('chatDirection.visualQuality') + '：' + text(quality.notes)" />
+    <section class="cdv-card cdv-overview">
+      <h3>{{ $t('chatDirection.overviewTitle') }}</h3>
+      <div class="cdv-metrics">
+        <div class="cdv-metric cdv-metric-primary">
+          <p class="cdv-metric-label">{{ $t('chatDirection.visualTop') }}</p>
+          <p class="cdv-metric-value">{{ text(top.name) }}</p>
+          <p class="cdv-metric-sub cdv-metric-accent">
+            {{ $t('chatDirection.visualRatio') }} {{ ratioText(ratioOf(top)) }}
+            <template v-if="num(top.count) !== null"> · {{ num(top.count) }}{{ $t('chatDirection.times') }}</template>
+          </p>
+        </div>
+        <div class="cdv-metric">
+          <p class="cdv-metric-label">{{ $t('chatDirection.visualTotal') }}</p>
+          <p class="cdv-metric-value">{{ num(data.totalQuestions) === null ? '-' : num(data.totalQuestions) }}</p>
+          <p class="cdv-metric-sub">{{ $t('chatDirection.validSample') }}</p>
+        </div>
+        <div class="cdv-metric">
+          <p class="cdv-metric-label">{{ $t('chatDirection.visualDirectionCount') }}</p>
+          <p class="cdv-metric-value">{{ directions.length }}</p>
+          <p class="cdv-metric-sub">{{ $t('chatDirection.mergedHint') }}</p>
+        </div>
+        <div class="cdv-metric">
+          <p class="cdv-metric-label">{{ $t('chatDirection.visualRegionCount') }}</p>
+          <p class="cdv-metric-value">{{ regions.length }}</p>
+          <p class="cdv-metric-sub">{{ $t('chatDirection.crossRegion') }}</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="cdv-card">
+      <div class="cdv-section-head">
+        <h3>{{ $t('chatDirection.chartTitle') }}</h3>
+        <div class="cdv-seg">
+          <button type="button" :class="{ on: chartMode === 'bar' }" @click="chartMode = 'bar'">{{ $t('chatDirection.chartBar') }}</button>
+          <button type="button" :class="{ on: chartMode === 'pie' }" @click="chartMode = 'pie'">{{ $t('chatDirection.chartPie') }}</button>
+          <button type="button" :class="{ on: chartMode === 'region' }" @click="chartMode = 'region'">{{ $t('chatDirection.chartRegion') }}</button>
+        </div>
+      </div>
+      <div v-show="chartHasData" ref="main" class="cdv-chart" :style="{ height: chartHeight + 'px' }"></div>
+      <div v-show="!chartHasData" class="cdv-empty">{{ $t('chatDirection.visualNoData') }}</div>
+    </section>
+
+    <section v-if="directions.length" class="cdv-card">
+      <div class="cdv-section-head">
+        <h3>{{ $t('chatDirection.visualDirections') }}</h3>
+        <span class="cdv-muted">{{ $t('chatDirection.directionTotal', { n: directions.length }) }}</span>
+      </div>
+      <div v-for="(d, i) in visibleDirections" :key="i" class="cdv-dir">
+        <div class="cdv-dir-head">
+          <span class="cdv-rank" :style="{ background: rankColor(i) }">{{ num(d.rank) === null ? i + 1 : num(d.rank) }}</span>
+          <span class="cdv-dir-name">{{ text(d.name) }}</span>
+          <span v-if="i === 0 || num(d.rank) === 1" class="cdv-badge">{{ $t('chatDirection.topBadge', { n: 1 }) }}</span>
+          <span v-if="d.badge" class="cdv-badge cdv-badge-soft">{{ d.badge }}</span>
+          <span class="cdv-dir-ratio" :style="{ color: rankColor(i) }">{{ ratioText(ratioOf(d)) }}</span>
+        </div>
+        <div v-if="ratioOf(d) !== null" class="cdv-bar">
+          <div class="cdv-bar-fill" :style="{ width: clamp(ratioOf(d)) + '%', background: rankColor(i) }"></div>
+        </div>
+        <p v-if="d.description" class="cdv-desc">{{ d.description }}</p>
+        <div v-if="list(d.keywords).length" class="cdv-tags">
+          <span v-for="(k, j) in list(d.keywords)" :key="j">{{ k }}</span>
+        </div>
+        <p v-if="list(d.representativeQuestions).length" class="cdv-examples">
+          <span class="cdv-examples-label">{{ $t('chatDirection.representative') }}</span>
+          <span v-for="(q, j) in list(d.representativeQuestions).slice(0, 3)" :key="j" class="cdv-example">{{ q }}</span>
+        </p>
+      </div>
+      <button v-if="directions.length > directionPreview" type="button" class="cdv-more" @click="directionsExpanded = !directionsExpanded">
+        {{ directionsExpanded ? $t('chatDirection.collapseDirections') : $t('chatDirection.expandDirections') }}
+      </button>
+    </section>
+
+    <section v-if="regions.length" class="cdv-card">
+      <div class="cdv-section-head">
+        <h3>{{ $t('chatDirection.regionCompare') }}</h3>
+      </div>
+      <div v-for="(r, i) in regions" :key="i" class="cdv-region">
+        <div class="cdv-dir-head">
+          <span class="cdv-dir-name">{{ text(r.name) }}</span>
+          <span class="cdv-muted">
+            <template v-if="num(r.questionCount) !== null">{{ num(r.questionCount) }} {{ $t('chatDirection.statUnitMessages') }}</template>
+            <template v-if="r.topDirection"> · {{ $t('chatDirection.visualTop') }} {{ r.topDirection }}</template>
+          </span>
+        </div>
+        <p v-if="r.difference" class="cdv-desc">{{ r.difference }}</p>
+        <div v-if="list(r.keywords).length" class="cdv-tags">
+          <span v-for="(k, j) in list(r.keywords)" :key="j">{{ k }}</span>
+        </div>
+      </div>
+    </section>
+
+    <div v-if="quality.notes" class="cdv-note">
+      <b>{{ $t('chatDirection.visualQuality') }}：</b>{{ quality.notes }}
+    </div>
   </div>
 </template>
 
 <script>
 import * as echarts from 'echarts';
 
-const COLORS = ['#eb6800', '#5b8ff9', '#5ad8a6', '#f6bd16', '#e8684a', '#6dc8ec', '#9270ca', '#ff9d4d', '#269a99', '#ff99c3'];
+const RANK_COLORS = ['#3B82F6', '#10B981', '#8B5CF6', '#F59E0B', '#06B6D4', '#EF4444', '#64748B'];
+const PIE_COLORS = ['#FF7D00', '#3B82F6', '#10B981', '#8B5CF6', '#F59E0B', '#06B6D4', '#EF4444', '#94A3B8'];
 
 function isObj(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function parseColor(raw) {
+  const s = (raw || '').trim();
+  const hex = s.match(/^#([0-9a-f]{6})$/i);
+  if (hex) {
+    const n = hex[1];
+    return [parseInt(n.slice(0, 2), 16), parseInt(n.slice(2, 4), 16), parseInt(n.slice(4, 6), 16)];
+  }
+  const rgb = s.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  return [255, 125, 0];
+}
+
+function mixWhite(rgb, ratio) {
+  return rgb.map((c) => Math.round(c + (255 - c) * ratio));
+}
+
+function cssRgb(rgb) {
+  return `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
 }
 
 export default {
@@ -129,7 +190,15 @@ export default {
     visual: { type: Object, default: null }
   },
   data() {
-    return { charts: [], resizeObserver: null };
+    return {
+      charts: [],
+      resizeObserver: null,
+      chartMode: 'bar',
+      directionsExpanded: false,
+      directionPreview: 3,
+      priorityFilter: 'all',
+      primaryColor: '#FF7D00'
+    };
   },
   computed: {
     data() {
@@ -138,31 +207,36 @@ export default {
     directions() {
       return this.list(this.data.directions).filter(isObj);
     },
+    visibleDirections() {
+      return this.directionsExpanded ? this.directions : this.directions.slice(0, this.directionPreview);
+    },
     regions() {
       return this.list(this.data.regions).filter(isObj);
     },
     suggestions() {
       return this.list(this.data.suggestions).filter(isObj);
     },
+    filteredSuggestions() {
+      if (this.priorityFilter === 'all') return this.suggestions;
+      return this.suggestions.filter((s) => this.priorityLevel(s.priority) === this.priorityFilter);
+    },
     quality() {
       return isObj(this.data.dataQuality) ? this.data.dataQuality : {};
     },
-    /** 优先用 topDirection，缺失时取 directions 的第一项 */
     top() {
       if (isObj(this.data.topDirection) && this.data.topDirection.name) return this.data.topDirection;
       return this.directions[0] || {};
     },
     pieData() {
       return this.directions
-        .map((d) => ({ name: this.text(d.name), value: this.num(d.ratio) !== null ? this.num(d.ratio) : this.num(d.count) }))
+        .map((d) => ({ name: this.text(d.name), value: this.ratioOf(d) !== null ? this.ratioOf(d) : this.num(d.count) }))
         .filter((d) => d.value !== null && d.value > 0);
     },
     barData() {
       return this.directions
-        .map((d) => ({ name: this.text(d.name), value: this.num(d.count) }))
+        .map((d) => ({ name: this.text(d.name), value: this.num(d.count) !== null ? this.num(d.count) : this.ratioOf(d) }))
         .filter((d) => d.value !== null);
     },
-    /** 地区 × 方向 堆叠条形图：优先用占比，没有占比时用次数 */
     regionChart() {
       const regions = this.regions.filter((r) => this.list(r.directions).length);
       const useRatio = regions.some((r) => this.list(r.directions).some((d) => isObj(d) && this.num(d.ratio) !== null));
@@ -183,16 +257,35 @@ export default {
         })
       }));
       return { regions: regions.map((r) => this.text(r.name)), series, useRatio };
+    },
+    chartHasData() {
+      if (this.chartMode === 'pie') return this.pieData.length > 0;
+      if (this.chartMode === 'region') return this.regionChart.regions.length > 0 && this.regionChart.series.length > 0;
+      return this.barData.length > 0;
+    },
+    chartHeight() {
+      if (this.chartMode === 'region') return Math.max(288, this.regionChart.regions.length * 42 + 72);
+      if (this.chartMode === 'bar') return Math.max(288, this.barData.length * 36 + 36);
+      return 288;
     }
   },
   watch: {
     visual() {
+      this.directionsExpanded = false;
+      this.priorityFilter = 'all';
       this.$nextTick(this.render);
+    },
+    chartMode() {
+      this.$nextTick(this.render);
+    },
+    chartHeight() {
+      this.$nextTick(this.resize);
     }
   },
   mounted() {
+    const raw = getComputedStyle(document.documentElement).getPropertyValue('--sys-primary');
+    this.primaryColor = cssRgb(parseColor(raw));
     this.$nextTick(this.render);
-    // 折叠面板展开动画期间容器宽度会变化，尺寸变化时重新计算图表大小
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.resize());
       this.resizeObserver.observe(this.$el);
@@ -220,14 +313,35 @@ export default {
     clamp(v) {
       return Math.max(0, Math.min(100, Math.round(v * 10) / 10));
     },
+    ratioOf(d) {
+      if (!isObj(d)) return null;
+      const ratio = this.num(d.ratio);
+      if (ratio !== null) return ratio;
+      const count = this.num(d.count);
+      const total = this.num(this.data.totalQuestions);
+      if (count !== null && total) return Math.round((count / total) * 1000) / 10;
+      return null;
+    },
     ratioText(v) {
       const n = this.num(v);
       return n === null ? '-' : `${n}%`;
     },
-    priorityType(p) {
-      if (p === '高' || /high/i.test(p)) return 'danger';
-      if (p === '中' || /medium/i.test(p)) return 'warning';
-      return 'info';
+    priorityLevel(p) {
+      if (p === '高' || /high/i.test(String(p || ''))) return 'high';
+      if (p === '中' || /medium|mid/i.test(String(p || ''))) return 'mid';
+      if (p === '低' || /low/i.test(String(p || ''))) return 'low';
+      return 'other';
+    },
+    priorityLabel(p) {
+      const level = this.priorityLevel(p);
+      if (level === 'high') return this.$t('chatDirection.priorityHighTag');
+      if (level === 'mid') return this.$t('chatDirection.priorityMidTag');
+      if (level === 'low') return this.$t('chatDirection.priorityLowTag');
+      return p || '';
+    },
+    rankColor(index) {
+      if (index === 0) return this.primaryColor;
+      return RANK_COLORS[(index - 1) % RANK_COLORS.length];
     },
     chart(ref) {
       const el = this.$refs[ref];
@@ -240,47 +354,92 @@ export default {
       return c;
     },
     render() {
-      const pie = this.chart('pie');
-      if (pie) {
-        pie.setOption({
-          color: COLORS,
-          tooltip: { trigger: 'item', formatter: '{b}：{c}（{d}%）' },
-          legend: { type: 'scroll', bottom: 0, textStyle: { color: '#606266' } },
+      const chart = this.chart('main');
+      if (!chart || !this.chartHasData) {
+        this.$nextTick(this.resize);
+        return;
+      }
+      const primary = parseColor(this.primaryColor);
+      const tooltip = {
+        backgroundColor: 'rgba(15, 23, 42, 0.92)',
+        borderWidth: 0,
+        textStyle: { color: '#fff', fontSize: 12 }
+      };
+      if (this.chartMode === 'pie') {
+        chart.setOption({
+          color: [cssRgb(primary)].concat(PIE_COLORS.slice(1)),
+          tooltip: Object.assign({ trigger: 'item', formatter: '{b}：{c}（{d}%）' }, tooltip),
+          legend: { type: 'scroll', bottom: 0, textStyle: { color: '#64748B' } },
           series: [{
-            type: 'pie', radius: ['38%', '66%'], center: ['50%', '45%'],
+            type: 'pie',
+            radius: ['42%', '68%'],
+            center: ['50%', '46%'],
             itemStyle: { borderColor: '#fff', borderWidth: 2 },
-            label: { color: '#2c3354', formatter: '{b}\n{d}%' },
+            label: { color: '#1E293B', formatter: '{b}\n{d}%' },
             data: this.pieData
           }]
         }, true);
-      }
-      const bar = this.chart('bar');
-      if (bar) {
+      } else if (this.chartMode === 'region') {
+        const unit = this.regionChart.useRatio ? '%' : '';
+        chart.setOption({
+          color: [cssRgb(primary)].concat(PIE_COLORS.slice(1)),
+          tooltip: Object.assign({ trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: (v) => `${v}${unit}` }, tooltip),
+          legend: { type: 'scroll', top: 0, textStyle: { color: '#64748B' } },
+          grid: { left: 8, right: 16, top: 36, bottom: 8, containLabel: true },
+          xAxis: {
+            type: 'value',
+            axisLine: { show: false },
+            axisTick: { show: false },
+            axisLabel: { color: '#94A3B8', formatter: `{value}${unit}` },
+            splitLine: { lineStyle: { color: '#F1F5F9' } }
+          },
+          yAxis: {
+            type: 'category',
+            data: this.regionChart.regions,
+            axisLine: { show: false },
+            axisTick: { show: false },
+            axisLabel: { color: '#64748B' }
+          },
+          series: this.regionChart.series.map((s) => Object.assign({}, s, {
+            barMaxWidth: 14,
+            itemStyle: { borderRadius: [0, 4, 4, 0] }
+          }))
+        }, true);
+      } else {
         const items = this.barData.slice().reverse();
-        bar.setOption({
-          color: COLORS,
-          tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-          grid: { left: 8, right: 36, top: 10, bottom: 10, containLabel: true },
-          xAxis: { type: 'value', minInterval: 1, axisLabel: { color: '#8a93b8' }, splitLine: { lineStyle: { color: '#f3f1f1' } } },
-          yAxis: { type: 'category', data: items.map((d) => d.name), axisLabel: { color: '#2c3354', width: 110, overflow: 'truncate' } },
+        chart.setOption({
+          tooltip: Object.assign({ trigger: 'axis', axisPointer: { type: 'shadow' } }, tooltip),
+          grid: { left: 8, right: 36, top: 8, bottom: 8, containLabel: true },
+          xAxis: {
+            type: 'value',
+            minInterval: 1,
+            axisLine: { show: false },
+            axisTick: { show: false },
+            axisLabel: { color: '#94A3B8', fontSize: 11 },
+            splitLine: { lineStyle: { color: '#F1F5F9' } }
+          },
+          yAxis: {
+            type: 'category',
+            data: items.map((d) => d.name),
+            axisLine: { show: false },
+            axisTick: { show: false },
+            axisLabel: { color: '#64748B', width: 120, overflow: 'truncate' }
+          },
           series: [{
-            type: 'bar', barMaxWidth: 22, label: { show: true, position: 'right', color: '#2c3354' },
-            itemStyle: { borderRadius: [0, 4, 4, 0], color: COLORS[0] },
+            type: 'bar',
+            barWidth: 14,
+            showBackground: true,
+            backgroundStyle: { color: '#F1F5F9', borderRadius: [0, 6, 6, 0] },
+            itemStyle: {
+              borderRadius: [0, 6, 6, 0],
+              color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
+                { offset: 0, color: cssRgb(mixWhite(primary, 0.45)) },
+                { offset: 1, color: cssRgb(primary) }
+              ])
+            },
+            label: { show: true, position: 'right', color: '#1E293B', fontSize: 11, fontWeight: 500 },
             data: items.map((d) => d.value)
           }]
-        }, true);
-      }
-      const region = this.chart('region');
-      if (region) {
-        const unit = this.regionChart.useRatio ? '%' : '';
-        region.setOption({
-          color: COLORS,
-          tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: (v) => `${v}${unit}` },
-          legend: { type: 'scroll', top: 0, textStyle: { color: '#606266' } },
-          grid: { left: 8, right: 20, top: 36, bottom: 10, containLabel: true },
-          xAxis: { type: 'value', axisLabel: { color: '#8a93b8', formatter: `{value}${unit}` }, splitLine: { lineStyle: { color: '#f3f1f1' } } },
-          yAxis: { type: 'category', data: this.regionChart.regions, axisLabel: { color: '#2c3354' } },
-          series: this.regionChart.series
         }, true);
       }
       this.$nextTick(this.resize);
@@ -295,30 +454,336 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-.cdv { padding: 4px 0; }
-.cdv-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
-.cdv-card { background: #f8f9fc; border: 1px solid #eceef6; border-radius: 10px; padding: 12px 14px; min-width: 0; }
-.cdv-card-primary { background: linear-gradient(135deg, #fff3e8, #fff8f1); border-color: #fde3cc; }
-.cdv-label { font-size: 12px; color: #8a93b8; margin-bottom: 6px; }
-.cdv-value { font-size: 20px; font-weight: 600; color: #2c3354; line-height: 1.3; word-break: break-word; }
-.cdv-sub { font-size: 12px; color: #606266; margin-top: 4px; }
-.cdv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.cdv-block { background: #fff; border: 1px solid #f3f1f1; border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; min-width: 0; }
-.cdv-title { font-size: 14px; font-weight: 600; color: #2c3354; margin-bottom: 10px; }
-.cdv-text, .cdv-desc { font-size: 13px; line-height: 1.75; color: #2c3354; white-space: pre-wrap; word-break: break-word; }
-.cdv-chart { width: 100%; height: 280px; }
-.cdv-empty { font-size: 13px; color: #8a93b8; padding: 20px 0; text-align: center; }
-.cdv-table { margin-top: 10px; }
-.cdv-tag { margin: 2px 6px 2px 0; }
-.cdv-direction, .cdv-suggestion { padding: 10px 0; border-top: 1px dashed #ebe8e8; }
-.cdv-direction:first-of-type, .cdv-suggestion:first-of-type { border-top: none; padding-top: 0; }
-.cdv-direction-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
-.cdv-rank { flex: none; min-width: 26px; font-weight: 700; color: var(--sys-primary, #eb6800); }
-.cdv-direction-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; color: #2c3354; }
-.cdv-direction-ratio { flex: none; font-size: 13px; color: var(--sys-primary, #eb6800); }
-.cdv-line { margin-top: 6px; }
-.cdv-questions { margin: 6px 0 0; padding-left: 20px; font-size: 13px; line-height: 1.75; color: #606266; }
-.cdv-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; font-size: 12px; color: #8a93b8; }
-.cdv-advice { margin-top: 10px; padding: 10px 12px; background: #faf9f8; border-radius: 8px; font-size: 13px; line-height: 1.75; color: #2c3354; white-space: pre-wrap; }
-.cdv-alert { margin-bottom: 4px; }
+.cdv { color: #1e293b; }
+
+.cdv-conclusion {
+  background: linear-gradient(90deg, #0f172a, #1e293b);
+  border-radius: 16px;
+  padding: 22px 24px;
+  color: #fff;
+  margin-bottom: 18px;
+}
+
+.cdv-conclusion-title {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cdv-conclusion-title i { color: #fdba74; font-size: 14px; }
+
+.cdv-conclusion-text {
+  margin: 0;
+  color: #e2e8f0;
+  font-size: 14px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.cdv-conclusion-meta {
+  margin: 12px 0 0;
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.cdv-section { margin-bottom: 18px; }
+
+.cdv-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.cdv-section-head h3,
+.cdv-card > h3,
+.cdv-overview h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.cdv-card {
+  background: #fff;
+  border: 1px solid #f1f5f9;
+  border-radius: 16px;
+  box-shadow: 0 4px 20px -4px rgba(0, 0, 0, 0.05), 0 2px 8px -2px rgba(0, 0, 0, 0.03);
+  padding: 18px 20px;
+  margin-bottom: 18px;
+}
+
+.cdv-pills, .cdv-seg { display: flex; align-items: center; gap: 4px; }
+
+.cdv-pill, .cdv-seg button {
+  border: none;
+  background: transparent;
+  color: #64748b;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cdv-pill.on {
+  background: var(--sys-primary, #ff7d00);
+  color: #fff;
+  font-weight: 600;
+}
+
+.cdv-seg {
+  background: #f8fafc;
+  border-radius: 10px;
+  padding: 3px;
+}
+
+.cdv-seg button.on {
+  background: #fff;
+  color: #1e293b;
+  font-weight: 600;
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.cdv-suggest-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.cdv-suggest {
+  position: relative;
+  background: #fff;
+  border: 1px solid #f1f5f9;
+  border-radius: 16px;
+  box-shadow: 0 4px 20px -4px rgba(0, 0, 0, 0.05);
+  padding: 16px 16px 14px;
+  min-width: 0;
+}
+
+.cdv-suggest.is-high { border-color: #ffedd5; }
+
+.cdv-suggest-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.cdv-suggest-top h4 {
+  flex: 1;
+  min-width: 0;
+  margin: 4px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.cdv-num {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  color: #1e293b;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cdv-num.is-high {
+  background: var(--sys-primary, #ff7d00);
+  color: #fff;
+}
+
+.cdv-pri {
+  flex: none;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 12px;
+  color: #fff;
+  background: #64748b;
+}
+
+.cdv-pri.is-high { background: var(--sys-primary, #ff7d00); }
+.cdv-pri.is-mid { background: #3b82f6; }
+.cdv-pri.is-low { background: #94a3b8; }
+
+.cdv-suggest-body, .cdv-desc {
+  margin: 8px 0 0;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.cdv-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+
+.cdv-tags span {
+  background: #f1f5f9;
+  color: #64748b;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.cdv-advice {
+  margin-top: 12px;
+  padding: 12px 14px;
+  background: #fff;
+  border: 1px solid #f1f5f9;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.75;
+  color: #334155;
+  white-space: pre-wrap;
+}
+
+.cdv-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.cdv-metric {
+  background: #f8fafc;
+  border-radius: 12px;
+  padding: 14px 12px;
+  text-align: center;
+  min-width: 0;
+}
+
+.cdv-metric-primary {
+  background: rgba(255, 247, 237, 0.8);
+  border: 1px solid #ffedd5;
+}
+
+.cdv-metric-label { margin: 0 0 6px; color: #64748b; font-size: 12px; }
+.cdv-metric-value {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.3;
+  word-break: break-word;
+}
+.cdv-metric-sub { margin: 6px 0 0; color: #94a3b8; font-size: 12px; }
+.cdv-metric-accent { color: var(--sys-primary, #ff7d00); font-weight: 600; }
+
+.cdv-chart { width: 100%; }
+
+.cdv-empty {
+  color: #94a3b8;
+  font-size: 13px;
+  text-align: center;
+  padding: 28px 0;
+}
+
+.cdv-dir, .cdv-region {
+  padding: 14px 0;
+  border-bottom: 1px solid #f8fafc;
+}
+
+.cdv-dir:first-of-type, .cdv-region:first-of-type { padding-top: 4px; }
+
+.cdv-dir-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cdv-rank {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cdv-dir-name {
+  font-weight: 600;
+  min-width: 0;
+}
+
+.cdv-dir-ratio {
+  margin-left: auto;
+  font-weight: 700;
+  flex: none;
+}
+
+.cdv-badge {
+  flex: none;
+  background: #fff7ed;
+  color: var(--sys-primary, #ff7d00);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cdv-badge-soft { background: #eff6ff; color: #2563eb; }
+
+.cdv-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  overflow: hidden;
+  margin-top: 8px;
+}
+
+.cdv-bar-fill { height: 100%; border-radius: 999px; }
+
+.cdv-examples {
+  margin: 8px 0 0;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.cdv-examples-label { color: #94a3b8; margin-right: 6px; }
+.cdv-example { margin-right: 10px; }
+
+.cdv-more {
+  width: 100%;
+  height: 36px;
+  margin-top: 12px;
+  border-radius: 12px;
+  border: 1px dashed #e2e8f0;
+  background: #fff;
+  color: #64748b;
+  cursor: pointer;
+}
+
+.cdv-more:hover { background: #f8fafc; }
+
+.cdv-muted { color: #94a3b8; font-size: 12px; margin-left: auto; flex: none; }
+
+.cdv-note {
+  background: #f1f5f9;
+  border-radius: 12px;
+  padding: 10px 14px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.cdv-note b { color: #1e293b; font-weight: 600; }
+
+@media (max-width: 1100px) {
+  .cdv-suggest-grid, .cdv-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 </style>

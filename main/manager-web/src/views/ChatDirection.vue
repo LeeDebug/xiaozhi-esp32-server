@@ -7,66 +7,21 @@
         <div class="content-area">
           <el-card class="ai-card" shadow="never">
             <div class="page-header">
-              <h2 class="page-title">{{ $t('chatDirection.title') }}</h2>
-              <span class="page-desc">{{ $t('chatDirection.desc') }}</span>
+              <div>
+                <h2 class="page-title">{{ $t('chatDirection.title') }}</h2>
+                <p class="page-desc">{{ $t('chatDirection.desc') }}</p>
+              </div>
               <div class="header-actions">
-                <CustomButton icon="el-icon-refresh" size="medium" :loading="loading" @click="loadDirection">
+                <button type="button" class="btn-secondary" :disabled="loading" @click="loadDirection">
+                  <i :class="loading ? 'el-icon-loading' : 'el-icon-refresh'"></i>
                   {{ $t('chatDirection.refresh') }}
-                </CustomButton>
+                </button>
+                <button type="button" class="btn-primary" :class="{ 'btn-primary-ghost': history.length }"
+                  :disabled="analyzing || previewLoading || !hasData" @click="openPreview">
+                  <i :class="analyzing || previewLoading ? 'el-icon-loading' : (history.length ? 'el-icon-refresh' : 'el-icon-magic-stick')"></i>
+                  {{ analyzing ? $t('chatDirection.aiRunning') : (history.length ? $t('chatDirection.aiReanalyze') : $t('chatDirection.aiAnalyze')) }}
+                </button>
               </div>
-            </div>
-            <div class="divider"></div>
-
-            <!-- 筛选：地区 / 智能体 / 设备 / 时间范围 / 每组词数，任一变化立即重新统计 -->
-            <div class="filter-bar">
-              <div class="filter-item">
-                <span class="filter-label">{{ $t('chatDirection.province') }}</span>
-                <el-select v-model="filters.province" filterable clearable class="control-province"
-                  :placeholder="$t('chatDirection.allProvinces')" @change="handleSearch">
-                  <el-option v-for="item in provinceOptions" :key="item" :label="item" :value="item" />
-                </el-select>
-              </div>
-              <div class="filter-item">
-                <span class="filter-label">{{ $t('chatDirection.agent') }}</span>
-                <el-select v-model="filters.agentId" filterable clearable class="control-agent"
-                  :placeholder="$t('chatDirection.allAgents')" @change="handleSearch">
-                  <el-option v-for="item in agentOptions" :key="item.agentId"
-                    :label="agentLabel(item)" :value="item.agentId" />
-                </el-select>
-              </div>
-              <div class="filter-item">
-                <span class="filter-label">{{ $t('chatDirection.device') }}</span>
-                <el-select v-model="filters.macAddress" filterable clearable class="control-device"
-                  :placeholder="$t('chatDirection.allDevices')" @change="handleSearch">
-                  <el-option v-for="item in deviceOptions" :key="item.macAddress"
-                    :label="deviceLabel(item)" :value="item.macAddress" />
-                </el-select>
-              </div>
-              <div class="filter-item">
-                <span class="filter-label">{{ $t('chatDirection.timeRange') }}</span>
-                <el-date-picker v-model="dateRange" type="datetimerange" class="control-time"
-                  value-format="yyyy-MM-dd HH:mm:ss" :default-time="['00:00:00', '23:59:59']"
-                  range-separator="~" :start-placeholder="$t('chatDirection.timeRange')"
-                  :end-placeholder="$t('chatDirection.timeRange')" @change="handleSearch" />
-              </div>
-              <div class="filter-item">
-                <span class="filter-label">{{ $t('chatDirection.topN') }}</span>
-                <el-select v-model="topN" class="control-topn" @change="handleSearch">
-                  <el-option v-for="n in topNOptions" :key="n" :label="n" :value="n" />
-                </el-select>
-              </div>
-              <div class="filter-actions">
-                <CustomButton icon="el-icon-refresh-left" @click="handleReset">
-                  {{ $t('chatDirection.reset') }}
-                </CustomButton>
-              </div>
-            </div>
-
-            <div class="quick-bar">
-              <el-button type="text" size="mini" @click="applyQuickRange(0)">{{ $t('chatDirection.today') }}</el-button>
-              <el-button type="text" size="mini" @click="applyQuickRange(7)">{{ $t('chatDirection.last7Days') }}</el-button>
-              <el-button type="text" size="mini" @click="applyQuickRange(30)">{{ $t('chatDirection.last30Days') }}</el-button>
-              <el-button type="text" size="mini" @click="applyQuickRange(-1)">{{ $t('chatDirection.allTime') }}</el-button>
             </div>
 
             <el-alert v-if="loadError" class="dashboard-alert" type="error" show-icon :closable="false"
@@ -74,54 +29,163 @@
             <el-alert v-if="direction.truncated" class="dashboard-alert" type="warning" show-icon :closable="false"
               :title="$t('chatDirection.truncated')" />
 
+            <!-- 筛选：地区 / 智能体 / 设备 / 时间快捷项，任一变化立即重新统计 -->
+            <div class="filter-card">
+              <div class="filter-left">
+                <el-select v-model="filters.province" filterable clearable class="control-province"
+                  :placeholder="$t('chatDirection.allProvinces')" @change="handleSearch">
+                  <el-option v-for="item in provinceOptions" :key="item" :label="item" :value="item" />
+                </el-select>
+                <el-select v-model="filters.agentId" filterable clearable class="control-agent"
+                  :placeholder="$t('chatDirection.allAgents')" @change="handleSearch">
+                  <el-option v-for="item in agentOptions" :key="item.agentId"
+                    :label="agentLabel(item)" :value="item.agentId" />
+                </el-select>
+                <el-select v-model="filters.macAddress" filterable clearable class="control-device"
+                  :placeholder="$t('chatDirection.allDevices')" @change="handleSearch">
+                  <el-option v-for="item in deviceOptions" :key="item.macAddress"
+                    :label="deviceLabel(item)" :value="item.macAddress" />
+                </el-select>
+                <div class="filter-topn">
+                  <span>{{ $t('chatDirection.topN') }}</span>
+                  <el-select v-model="topN" class="control-topn" @change="handleSearch">
+                    <el-option v-for="n in topNOptions" :key="n" :label="n" :value="n" />
+                  </el-select>
+                </div>
+              </div>
+              <div class="filter-mid">
+                <button type="button" class="time-pill" :class="{ on: quickDays === 0 }" @click="applyQuickRange(0)">
+                  {{ $t('chatDirection.today') }}
+                </button>
+                <button type="button" class="time-pill" :class="{ on: quickDays === 7 }" @click="applyQuickRange(7)">
+                  {{ $t('chatDirection.last7Days') }}
+                </button>
+                <button type="button" class="time-pill" :class="{ on: quickDays === 30 }" @click="applyQuickRange(30)">
+                  {{ $t('chatDirection.last30Days') }}
+                </button>
+                <button type="button" class="time-pill" :class="{ on: quickDays === -1 }" @click="applyQuickRange(-1)">
+                  {{ $t('chatDirection.allTime') }}
+                </button>
+                <el-date-picker v-model="dateRange" type="datetimerange" class="control-time"
+                  value-format="yyyy-MM-dd HH:mm:ss" :default-time="['00:00:00', '23:59:59']"
+                  range-separator="~" :start-placeholder="$t('chatDirection.timeRange')"
+                  :end-placeholder="$t('chatDirection.timeRange')" @change="onDateChange" />
+              </div>
+              <button type="button" class="btn-text" @click="handleReset">
+                <i class="el-icon-refresh-left"></i>
+                {{ $t('chatDirection.reset') }}
+              </button>
+            </div>
+
             <template v-if="hasData">
               <div class="stat-cards">
                 <div class="stat-card stat-primary">
-                  <div class="stat-label">{{ $t('chatDirection.statMessages') }}</div>
-                  <div class="stat-value">{{ direction.messageCount }}</div>
+                  <i class="stat-accent"></i>
+                  <div>
+                    <p class="stat-label">{{ $t('chatDirection.statMessages') }}</p>
+                    <p class="stat-value">{{ direction.messageCount }}</p>
+                    <p class="stat-unit">{{ $t('chatDirection.statUnitMessages') }}</p>
+                  </div>
+                  <span class="stat-icon"><i class="el-icon-chat-dot-round"></i></span>
                 </div>
                 <div class="stat-card">
-                  <div class="stat-label">{{ $t('chatDirection.statRegions') }}</div>
-                  <div class="stat-value">{{ direction.regions.length }}</div>
+                  <i class="stat-accent"></i>
+                  <div>
+                    <p class="stat-label">{{ $t('chatDirection.statRegions') }}</p>
+                    <p class="stat-value">{{ direction.regions.length }}</p>
+                    <p class="stat-unit">{{ $t('chatDirection.statUnitRegions') }}</p>
+                  </div>
+                  <span class="stat-icon"><i class="el-icon-location-outline"></i></span>
                 </div>
                 <div class="stat-card">
-                  <div class="stat-label">{{ $t('chatDirection.statAgents') }}</div>
-                  <div class="stat-value">{{ direction.agents.length }}</div>
+                  <i class="stat-accent"></i>
+                  <div>
+                    <p class="stat-label">{{ $t('chatDirection.statAgents') }}</p>
+                    <p class="stat-value">{{ direction.agents.length }}</p>
+                    <p class="stat-unit">{{ $t('chatDirection.statUnitAgents') }}</p>
+                  </div>
+                  <span class="stat-icon"><i class="el-icon-user"></i></span>
                 </div>
-                <div class="stat-card stat-muted">
-                  <div class="stat-label">{{ $t('chatDirection.statDevices') }}</div>
-                  <div class="stat-value">{{ direction.devices.length }}</div>
+                <div class="stat-card">
+                  <i class="stat-accent"></i>
+                  <div>
+                    <p class="stat-label">{{ $t('chatDirection.statDevices') }}</p>
+                    <p class="stat-value">{{ direction.devices.length }}</p>
+                    <p class="stat-unit">{{ $t('chatDirection.statUnitDevices') }}</p>
+                  </div>
+                  <span class="stat-icon"><i class="el-icon-monitor"></i></span>
                 </div>
               </div>
 
-              <div class="chart-card">
-                <el-tabs v-model="activeTab">
-                  <el-tab-pane :label="$t('chatDirection.tabRegion')" name="regions" />
-                  <el-tab-pane :label="$t('chatDirection.tabAgent')" name="agents" />
-                  <el-tab-pane :label="$t('chatDirection.tabDevice')" name="devices" />
-                </el-tabs>
-                <el-table :data="activeGroups" border stripe style="width: 100%">
-                  <el-table-column :label="$t('chatDirection.colName')" prop="name" width="220" show-overflow-tooltip />
-                  <el-table-column :label="$t('chatDirection.colMessages')" prop="messageCount" width="110" align="center" />
-                  <el-table-column :label="$t('chatDirection.colQuestions')" min-width="360">
-                    <template slot-scope="scope">
-                      <span v-if="!scope.row.questions || !scope.row.questions.length" class="no-words">{{ $t('chatDirection.noQuestions') }}</span>
-                      <ol v-else class="question-list">
-                        <li v-for="(q, idx) in scope.row.questions" :key="idx" class="question-item">
-                          <span class="question-text" :title="q.text">{{ q.text }}</span>
-                          <span class="question-count">{{ q.count }} {{ $t('chatDirection.times') }}</span>
-                        </li>
-                      </ol>
-                    </template>
-                  </el-table-column>
-                  <el-table-column :label="$t('chatDirection.colWords')" min-width="220">
-                    <template slot-scope="scope">
-                      <span v-if="!scope.row.words.length" class="no-words">{{ $t('chatDirection.noWords') }}</span>
-                      <el-tag v-for="w in scope.row.words" :key="w.word" size="mini" class="word-tag"
-                        effect="plain">{{ w.word }} · {{ w.count }}</el-tag>
-                    </template>
-                  </el-table-column>
-                </el-table>
+              <div v-if="!history.length" class="ai-trigger">
+                <div class="ai-trigger-icon"><i class="el-icon-share"></i></div>
+                <h3>{{ $t('chatDirection.aiTriggerTitle') }}</h3>
+                <p>{{ $t('chatDirection.aiTriggerDesc') }}</p>
+                <button type="button" class="btn-primary" :disabled="analyzing || previewLoading" @click="openPreview">
+                  <i :class="analyzing || previewLoading ? 'el-icon-loading' : 'el-icon-magic-stick'"></i>
+                  {{ analyzing ? $t('chatDirection.aiRunning') : $t('chatDirection.aiAnalyze') }}
+                </button>
+                <p class="ai-trigger-eta">{{ $t('chatDirection.aiTriggerEta') }}</p>
+              </div>
+
+              <div class="data-card">
+                <div class="data-tabs">
+                  <button v-for="tab in dimensionTabs" :key="tab.name" type="button"
+                    :class="{ on: activeTab === tab.name }" @click="switchTab(tab.name)">
+                    {{ tab.label }}
+                  </button>
+                  <span class="data-count">
+                    {{ $t('chatDirection.tableFoot', { groups: activeGroups.length, messages: activeMessageCount }) }}
+                  </span>
+                </div>
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th class="col-name">{{ $t('chatDirection.colName') }}</th>
+                      <th class="col-count">{{ $t('chatDirection.colMessages') }}</th>
+                      <th>{{ $t('chatDirection.colQuestions') }}</th>
+                      <th class="col-words">{{ $t('chatDirection.colWords') }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-if="!pagedGroups.length">
+                      <td colspan="4" class="data-empty">{{ $t('chatDirection.noGroup') }}</td>
+                    </tr>
+                    <tr v-for="row in pagedGroups" :key="row.name">
+                      <td>
+                        <div class="group-name">
+                          <i :class="groupIcon"></i>
+                          <span :title="row.name">{{ row.name }}</span>
+                        </div>
+                      </td>
+                      <td class="count-cell">{{ row.messageCount }}</td>
+                      <td>
+                        <span v-if="!row.questions || !row.questions.length" class="muted">{{ $t('chatDirection.noQuestions') }}</span>
+                        <div v-else class="q-list">
+                          <div v-for="(q, idx) in row.questions" :key="idx" class="q-item">
+                            <span class="q-index">{{ idx + 1 }}</span>
+                            <span class="q-text" :title="q.text">{{ q.text }}</span>
+                            <span class="q-count">{{ q.count }}{{ $t('chatDirection.times') }}</span>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <span v-if="!row.words || !row.words.length" class="muted">—</span>
+                        <template v-else>
+                          <span v-for="w in row.words" :key="w.word" class="word-chip">{{ w.word }} · {{ w.count }}</span>
+                        </template>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+                <div class="data-foot">
+                  <span>{{ $t('chatDirection.pageRange', { from: pageFrom, to: pageTo, total: activeGroups.length }) }}</span>
+                  <div class="pager">
+                    <button type="button" :disabled="tablePage <= 1" @click="tablePage = tablePage - 1">{{ $t('chatDirection.prevPage') }}</button>
+                    <span>{{ tablePage }}</span>
+                    <button type="button" :disabled="tablePage >= tablePageCount" @click="tablePage = tablePage + 1">{{ $t('chatDirection.nextPage') }}</button>
+                  </div>
+                </div>
               </div>
             </template>
 
@@ -131,72 +195,66 @@
               <p class="empty-desc">{{ $t('chatDirection.emptyDesc') }}</p>
             </div>
 
-            <!-- AI 大模型方向分析：固定在页面最下方；每次分析一条记录，可折叠，默认只展开最近一次。
-                 当前筛选条件没有数据时也展示，方便查看历史分析记录 -->
-            <div class="chart-card ai-panel">
-              <div class="ai-header">
+            <!-- 历史分析仍可查看；文字视图展示原文，可视化视图展示结构化图表 -->
+            <div v-if="selectedAnalysis" class="ai-result">
+              <div class="ai-result-head">
                 <div>
-                  <h3 class="section-title">{{ $t('chatDirection.aiTitle') }}</h3>
-                  <p class="chart-hint">{{ $t('chatDirection.aiHint') }}</p>
+                  <h2 class="ai-result-title">{{ $t('chatDirection.aiResultTitle') }}</h2>
+                  <p class="ai-sub">
+                    {{ $t('chatDirection.aiTime') }}：{{ selectedAnalysis.createdAt || '-' }}
+                    · {{ $t('chatDirection.aiModel') }}：{{ selectedAnalysis.modelName || '-' }}
+                    <template v-if="analysisOwner(selectedAnalysis)"> · {{ analysisOwner(selectedAnalysis) }}</template>
+                  </p>
                 </div>
-                <CustomButton icon="el-icon-magic-stick" type="primary" :loading="analyzing"
-                  :disabled="analyzing || previewLoading || !hasData" @click="openPreview">
-                  {{ analyzing ? $t('chatDirection.aiRunning') : $t('chatDirection.aiButton') }}
-                </CustomButton>
+                <div class="ai-actions">
+                  <div v-if="selectedAnalysis.hasVisual" class="view-switch">
+                    <button type="button" :class="{ on: viewMode(selectedAnalysis) === 'visual' }"
+                      @click="setViewMode(selectedAnalysis, 'visual')">{{ $t('chatDirection.visualView') }}</button>
+                    <button type="button" :class="{ on: viewMode(selectedAnalysis) === 'text' }"
+                      @click="setViewMode(selectedAnalysis, 'text')">{{ $t('chatDirection.textView') }}</button>
+                  </div>
+                  <el-select v-model="selectedId" size="small" class="history-select">
+                    <el-option v-for="item in history" :key="item.id" :label="historyLabel(item)" :value="item.id" />
+                  </el-select>
+                  <button v-if="selectedAnalysis.isOwn !== false" type="button" class="btn-secondary"
+                    :disabled="!!visualLoadingId || !!visualPreviewLoadingId" @click="openVisualPreview(selectedAnalysis)">
+                    <i :class="visualLoadingId === selectedAnalysis.id || visualPreviewLoadingId === selectedAnalysis.id ? 'el-icon-loading' : 'el-icon-data-analysis'"></i>
+                    {{ visualButtonText(selectedAnalysis) }}
+                  </button>
+                  <button type="button" class="btn-text" :disabled="detailLoadingId === selectedAnalysis.id" @click="openDetail(selectedAnalysis)">
+                    <i :class="detailLoadingId === selectedAnalysis.id ? 'el-icon-loading' : 'el-icon-document'"></i>
+                    {{ $t('chatDirection.rawView') }}
+                  </button>
+                </div>
               </div>
+              <p class="ai-condition">{{ $t('chatDirection.aiCondition') }}：{{ conditionText(selectedAnalysis) }}</p>
+              <p v-if="viewMode(selectedAnalysis) === 'visual'" class="ai-visual-meta">
+                {{ $t('chatDirection.visualGeneratedAt') }}：{{ selectedAnalysis.visualGeneratedAt || '-' }}
+                · {{ $t('chatDirection.aiModel') }}：{{ selectedAnalysis.visualModelName || '-' }}
+                · {{ $t('chatDirection.rawDuration') }}：{{ formatDuration(selectedAnalysis.visualDurationMs) }}
+              </p>
 
-              <div v-if="!history.length" class="ai-empty">{{ $t('chatDirection.aiEmpty') }}</div>
-              <template v-else>
-                <div class="ai-history-title">{{ $t('chatDirection.aiHistory') }}（{{ history.length }}）</div>
-                <el-collapse v-model="expandedIds" class="ai-collapse">
-                  <el-collapse-item v-for="item in history" :key="item.id" :name="item.id">
-                    <template slot="title">
-                      <div class="ai-record-title">
-                        <span class="ai-record-time">{{ item.createdAt || '-' }}</span>
-                        <el-tag v-if="isLatest(item)" size="mini" type="success">{{ $t('chatDirection.aiLatest') }}</el-tag>
-                        <span class="ai-record-cond" :title="conditionText(item)">{{ conditionText(item) }}</span>
-                      </div>
-                    </template>
-                    <div class="ai-meta">
-                      <span class="ai-meta-item">{{ $t('chatDirection.aiTime') }}：{{ item.createdAt || '-' }}</span>
-                      <span class="ai-meta-item">{{ $t('chatDirection.aiModel') }}：{{ item.modelName || '-' }}</span>
-                      <span v-if="analysisOwner(item)" class="ai-meta-item">{{ analysisOwner(item) }}</span>
-                      <span class="ai-actions">
-                        <!-- 已生成可视化结果时才能切换视图 -->
-                        <el-radio-group v-if="item.hasVisual" :value="viewMode(item)" size="mini"
-                          @input="(v) => setViewMode(item, v)">
-                          <el-radio-button label="visual">{{ $t('chatDirection.visualView') }}</el-radio-button>
-                          <el-radio-button label="text">{{ $t('chatDirection.textView') }}</el-radio-button>
-                        </el-radio-group>
-                        <el-button v-if="item.isOwn !== false" type="text" size="mini"
-                          :icon="item.hasVisual ? 'el-icon-refresh' : 'el-icon-data-analysis'"
-                          :loading="visualLoadingId === item.id || visualPreviewLoadingId === item.id"
-                          :disabled="(!!visualLoadingId && visualLoadingId !== item.id) || (!!visualPreviewLoadingId && visualPreviewLoadingId !== item.id)"
-                          @click.stop="openVisualPreview(item)">
-                          {{ visualLoadingId === item.id ? $t('chatDirection.visualRunning')
-                            : (item.hasVisual ? $t('chatDirection.visualRegenerate') : $t('chatDirection.visualGenerate')) }}
-                        </el-button>
-                        <el-button type="text" size="mini" icon="el-icon-document"
-                          :loading="detailLoadingId === item.id" @click.stop="openDetail(item)">
-                          {{ $t('chatDirection.rawView') }}
-                        </el-button>
-                      </span>
-                    </div>
-                    <div class="ai-condition">{{ $t('chatDirection.aiCondition') }}：{{ conditionText(item) }}</div>
-                    <template v-if="viewMode(item) === 'visual'">
-                      <div class="ai-visual-meta">
-                        {{ $t('chatDirection.visualGeneratedAt') }}：{{ item.visualGeneratedAt || '-' }}
-                        · {{ $t('chatDirection.aiModel') }}：{{ item.visualModelName || '-' }}
-                        · {{ $t('chatDirection.rawDuration') }}：{{ formatDuration(item.visualDurationMs) }}
-                      </div>
-                      <!-- 只在展开时渲染，避免 echarts 在隐藏容器里初始化成 0 宽 -->
-                      <ChatDirectionVisual v-if="expandedIds.includes(item.id)" :visual="item.visual" />
-                    </template>
-                    <!-- 大模型输出按纯文本展示，不使用 v-html，避免输出内容中的标签被执行 -->
-                    <div v-else class="ai-text">{{ item.result }}</div>
-                  </el-collapse-item>
-                </el-collapse>
-              </template>
+              <ChatDirectionVisual v-if="viewMode(selectedAnalysis) === 'visual'"
+                :key="selectedAnalysis.id + '-' + (selectedAnalysis.visualGeneratedAt || '')"
+                :visual="selectedAnalysis.visual" />
+
+              <!-- 文字视图按纯文本排版，不使用 v-html，避免模型输出里的标签被执行 -->
+              <div v-else class="text-view">
+                <div v-if="textLead" class="text-conclusion">
+                  <h3><i class="el-icon-discover"></i>{{ $t('chatDirection.coreConclusion') }}</h3>
+                  <p>{{ textLead }}</p>
+                </div>
+                <div v-if="textBody.length" class="text-article">
+                  <div v-for="(block, i) in textBody" :key="i" class="text-block">
+                    <h3 v-if="block.type === 'h'">{{ block.text }}</h3>
+                    <p v-else-if="block.type === 'p'">{{ block.text }}</p>
+                    <ul v-else>
+                      <li v-for="(line, j) in block.items" :key="j">{{ line }}</li>
+                    </ul>
+                  </div>
+                </div>
+                <div v-if="!textBlocks.length" class="text-article text-empty">{{ $t('chatDirection.textEmpty') }}</div>
+              </div>
             </div>
           </el-card>
         </div>
@@ -325,7 +383,6 @@ import Api from '@/apis/api';
 import { ownerDisplayName, hasOwner } from '@/utils/ownerDisplay';
 import HeaderBar from '@/components/HeaderBar.vue';
 import VersionFooter from '@/components/VersionFooter.vue';
-import CustomButton from '@/components/CustomButton.vue';
 import ChatDirectionVisual from '@/components/ChatDirectionVisual.vue';
 
 const CN_OFFSET_MS = 8 * 60 * 60 * 1000;
@@ -364,11 +421,12 @@ function chinaStartOfToday() {
 
 export default {
   name: 'ChatDirection',
-  components: { HeaderBar, VersionFooter, CustomButton, ChatDirectionVisual },
+  components: { HeaderBar, VersionFooter, ChatDirectionVisual },
   data() {
     return {
       filters: { province: '', agentId: '', macAddress: '' },
       dateRange: [],
+      quickDays: -1,
       topN: 20,
       topNOptions: [10, 20, 30, 50],
       provinceOptions: [],
@@ -378,6 +436,8 @@ export default {
       loadError: '',
       direction: Object.assign({}, EMPTY_DIRECTION),
       activeTab: 'regions',
+      tablePage: 1,
+      pageSize: 8,
       // 用于丢弃过期响应：筛选快速切换时只采用最后一次请求的结果
       requestSeq: 0,
       // 大模型分析
@@ -395,8 +455,8 @@ export default {
       detailTab: 'questions',
       detail: null,
       history: [],
-      // 展开的分析记录 id（el-collapse 绑定）；默认只展开最近一次
-      expandedIds: [],
+      // 当前查看的分析记录；历史用下拉切换，默认最近一次
+      selectedId: '',
       // 正在生成可视化页面的记录 id（同时只允许一条，避免重复消耗大模型次数）
       visualLoadingId: '',
       // 可视化提示词预览弹窗
@@ -413,8 +473,57 @@ export default {
     hasData() {
       return this.direction.regions.length > 0;
     },
+    dimensionTabs() {
+      return [
+        { name: 'regions', label: this.$t('chatDirection.tabRegion') },
+        { name: 'agents', label: this.$t('chatDirection.tabAgent') },
+        { name: 'devices', label: this.$t('chatDirection.tabDevice') }
+      ];
+    },
+    groupIcon() {
+      if (this.activeTab === 'agents') return 'el-icon-user';
+      if (this.activeTab === 'devices') return 'el-icon-monitor';
+      return 'el-icon-location-outline';
+    },
     activeGroups() {
       return this.direction[this.activeTab] || [];
+    },
+    activeMessageCount() {
+      return this.activeGroups.reduce((sum, row) => sum + (Number(row.messageCount) || 0), 0);
+    },
+    tablePageCount() {
+      return Math.max(1, Math.ceil(this.activeGroups.length / this.pageSize));
+    },
+    pagedGroups() {
+      const start = (this.tablePage - 1) * this.pageSize;
+      return this.activeGroups.slice(start, start + this.pageSize);
+    },
+    pageFrom() {
+      if (!this.activeGroups.length) return 0;
+      return (this.tablePage - 1) * this.pageSize + 1;
+    },
+    pageTo() {
+      return Math.min(this.tablePage * this.pageSize, this.activeGroups.length);
+    },
+    selectedAnalysis() {
+      if (!this.history.length) return null;
+      return this.history.find((item) => item.id === this.selectedId) || this.history[0];
+    },
+    textBlocks() {
+      return this.selectedAnalysis ? this.parseTextReport(this.selectedAnalysis.result) : [];
+    },
+    textLead() {
+      const blocks = this.textBlocks;
+      if (blocks.length > 1 && blocks[0].type === 'p' && blocks[0].text.length <= 220) return blocks[0].text;
+      return '';
+    },
+    textBody() {
+      return this.textLead ? this.textBlocks.slice(1) : this.textBlocks;
+    }
+  },
+  watch: {
+    activeTab() {
+      this.tablePage = 1;
     }
   },
   created() {
@@ -492,6 +601,7 @@ export default {
         this.loading = false;
         if (data && data.code === 0 && data.data) {
           this.direction = Object.assign({}, EMPTY_DIRECTION, data.data);
+          this.clampTablePage();
         } else {
           this.direction = Object.assign({}, EMPTY_DIRECTION);
           this.loadError = (data && data.msg) || this.$t('chatDirection.loadFailed');
@@ -505,17 +615,34 @@ export default {
     },
 
     handleSearch() {
+      this.tablePage = 1;
       this.loadDirection();
+    },
+
+    onDateChange(value) {
+      this.quickDays = value && value.length === 2 ? null : -1;
+      this.handleSearch();
     },
 
     handleReset() {
       this.filters = { province: '', agentId: '', macAddress: '' };
       this.dateRange = [];
+      this.quickDays = -1;
       this.topN = 20;
+      this.tablePage = 1;
       this.loadDirection();
     },
 
+    switchTab(name) {
+      this.activeTab = name;
+    },
+
+    clampTablePage() {
+      if (this.tablePage > this.tablePageCount) this.tablePage = this.tablePageCount;
+    },
+
     applyQuickRange(days) {
+      this.quickDays = days;
       if (days < 0) {
         this.dateRange = [];
       } else {
@@ -523,6 +650,7 @@ export default {
         const start = days === 0 ? chinaStartOfToday() : end - days * 24 * 60 * 60 * 1000;
         this.dateRange = [msToChinaString(start), msToChinaString(end)];
       }
+      this.tablePage = 1;
       this.loadDirection();
     },
 
@@ -533,9 +661,8 @@ export default {
       Api.chatHistory.getChatDirectionHistory({ limit: 20 }, ({ data }) => {
         if (data && data.code === 0) {
           this.history = data.data || [];
-          // 最新的在前；用户已经手动展开过某些记录时不覆盖
-          if (!this.expandedIds.length && this.history.length) {
-            this.expandedIds = [this.history[0].id];
+          if (!this.history.some((item) => item.id === this.selectedId)) {
+            this.selectedId = this.history.length ? this.history[0].id : '';
           }
         }
       }, () => {
@@ -582,8 +709,8 @@ export default {
           this.$message.success(this.$t('chatDirection.aiSuccess'));
           // 新记录插到最前并选中，历史列表保留之前的记录
           this.history = [data.data].concat(this.history.filter((h) => h.id !== data.data.id));
-          // 新记录默认展开，之前展开的记录保持原状
-          this.expandedIds = [data.data.id].concat(this.expandedIds.filter((id) => id !== data.data.id));
+          this.selectedId = data.data.id;
+          this.setViewMode(data.data, 'text');
         } else {
           this.$message.error((data && data.msg) || this.$t('chatDirection.aiFailed'));
         }
@@ -664,7 +791,7 @@ export default {
             if (idx >= 0) this.$set(this.history, idx, data.data);
             this.setViewMode(data.data, 'visual');
             this.visualPreviewVisible = false;
-            if (!this.expandedIds.includes(item.id)) this.expandedIds = this.expandedIds.concat(item.id);
+            this.selectedId = data.data.id;
             this.$message.success(this.$t('chatDirection.visualSuccess'));
           } else {
             this.$message.error((data && data.msg) || this.$t('chatDirection.visualFailed'));
@@ -686,6 +813,67 @@ export default {
 
     isLatest(item) {
       return this.history.length > 0 && this.history[0].id === item.id;
+    },
+
+    historyLabel(item) {
+      const time = item.createdAt || '-';
+      return this.isLatest(item) ? `${time} · ${this.$t('chatDirection.aiLatest')}` : time;
+    },
+
+    visualButtonText(item) {
+      if (this.visualLoadingId === item.id) return this.$t('chatDirection.visualRunning');
+      return item.hasVisual ? this.$t('chatDirection.visualRegenerate') : this.$t('chatDirection.visualGenerate');
+    },
+
+    /** 把大模型纯文本拆成标题、段落和列表，供文字视图排版。不解析 HTML。 */
+    parseTextReport(text) {
+      if (!text) return [];
+      const lines = String(text).replace(/\r\n/g, '\n').split('\n');
+      const blocks = [];
+      let para = [];
+      let list = [];
+      const flushPara = () => {
+        if (!para.length) return;
+        blocks.push({ type: 'p', text: para.join('\n') });
+        para = [];
+      };
+      const flushList = () => {
+        if (!list.length) return;
+        blocks.push({ type: 'ul', items: list });
+        list = [];
+      };
+      const headingOf = (line) => {
+        const t = line.trim().replace(/\*\*/g, '');
+        if (/^#{1,3}\s+\S/.test(t)) return t.replace(/^#+\s*/, '');
+        if (/^【[^】]{1,40}】$/.test(t)) return t.slice(1, -1);
+        if (/^[一二三四五六七八九十]+[、.．]\s*\S{1,40}$/.test(t)) return t;
+        if (/^.{2,24}[：:]$/.test(t) && !/[，,。]/.test(t.slice(0, -1))) return t.replace(/[：:]$/, '');
+        return '';
+      };
+      lines.forEach((line) => {
+        const heading = headingOf(line);
+        if (heading) {
+          flushPara();
+          flushList();
+          blocks.push({ type: 'h', text: heading });
+          return;
+        }
+        if (!line.trim()) {
+          flushPara();
+          flushList();
+          return;
+        }
+        if (/^(\s*[-*•·]|\s*\d+[)）.)、])\s+/.test(line)) {
+          flushPara();
+          list.push(line.replace(/^(\s*[-*•·]|\s*\d+[)）.)、])\s+/, '').replace(/\*\*/g, ''));
+          return;
+        }
+        flushList();
+        para.push(line.trim().replace(/\*\*(.+?)\*\*/g, '$1'));
+      });
+      flushPara();
+      flushList();
+      return blocks;
     },
 
     /** 把一条分析记录当时的筛选条件拼成一句话展示 */
@@ -717,8 +905,9 @@ export default {
   height: 100vh;
   display: flex;
   flex-direction: column;
-  background: var(--sys-surface);
+  background: #f8fafc;
   overflow: hidden;
+  color: #1e293b;
 }
 
 .main-wrapper {
@@ -732,8 +921,8 @@ export default {
 .content-panel {
   display: flex;
   height: 100%;
-  border-radius: 15px;
-  border: 1px solid #fff;
+  border: none;
+  background: transparent;
   overflow: hidden;
 }
 
@@ -741,69 +930,45 @@ export default {
   flex: 1;
   min-width: 600px;
   overflow: auto;
-  background: #fff;
-  border-radius: 15px;
+  background: #f8fafc;
 }
 
 .ai-card {
-  background: white;
+  background: transparent;
   border: none;
   box-shadow: none;
   overflow: visible;
 }
 
 .ai-card ::v-deep .el-card__body {
-  padding: 22px 26px 28px;
+  padding: 8px 8px 28px;
 }
 
 .page-header {
   display: flex;
-  align-items: baseline;
-  gap: 12px;
-  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
 }
 
 .page-title {
-  font-weight: 500;
+  font-weight: 700;
   font-size: 24px;
   margin: 0;
+  color: #1e293b;
 }
 
 .page-desc {
+  margin: 6px 0 0;
   font-size: 13px;
-  color: #8a93b8;
+  color: #64748b;
 }
 
 .header-actions {
-  margin-left: auto;
   display: flex;
-  gap: 8px;
-}
-
-.divider {
-  height: 1px;
-  background: #f3f1f1;
-  margin: 16px 0;
-}
-
-.filter-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 16px;
-  padding-bottom: 8px;
-}
-
-.filter-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.filter-label {
-  font-size: 13px;
-  color: #606266;
-  white-space: nowrap;
+  gap: 10px;
+  flex: none;
 }
 
 .control-province { width: 150px; }
@@ -811,19 +976,6 @@ export default {
 .control-device { width: 230px; }
 .control-time { width: 340px; }
 .control-topn { width: 90px; }
-
-.filter-actions {
-  display: flex;
-  gap: 8px;
-  margin-left: auto;
-}
-
-.quick-bar {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 0 14px;
-}
 
 .dashboard-alert {
   margin: 0 0 16px;
@@ -833,54 +985,72 @@ export default {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
-  margin-bottom: 20px;
+  margin-bottom: 18px;
 }
 
 .stat-card {
-  background: linear-gradient(135deg, var(--sys-primary-bg-soft), var(--sys-primary-bg-soft));
-  border: 1px solid var(--sys-primary-bg-soft);
-  border-radius: 12px;
-  padding: 18px 20px;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  background: #fff;
+  border: 1px solid #f1f5f9;
+  border-radius: 16px;
+  box-shadow: 0 4px 20px -4px rgba(0, 0, 0, 0.05), 0 2px 8px -2px rgba(0, 0, 0, 0.03);
+  padding: 18px 18px 16px 22px;
 }
 
-.stat-card.stat-primary {
-  background: linear-gradient(135deg, #fff3e8, #fff8f1);
-  border-color: #fde3cc;
+.stat-accent {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: #e2e8f0;
 }
 
-.stat-card.stat-muted {
-  background: linear-gradient(135deg, #f4f5fa, #f8f9fc);
-  border-color: #eceef6;
+.stat-card.stat-primary .stat-accent {
+  background: var(--sys-primary, #ff7d00);
 }
 
 .stat-label {
+  margin: 0 0 6px;
   font-size: 13px;
-  color: #8a93b8;
-  margin-bottom: 8px;
+  color: #64748b;
 }
 
 .stat-value {
-  font-size: 26px;
-  font-weight: 600;
-  color: #2c3354;
-  line-height: 1.15;
+  margin: 0;
+  font-size: 32px;
+  font-weight: 700;
+  color: #1e293b;
+  line-height: 1;
 }
 
-.chart-card {
-  background: #fff;
-  border: 1px solid #f3f1f1;
-  border-radius: 12px;
-  padding: 18px 20px 14px;
-  min-width: 0;
-  margin-bottom: 22px;
+.stat-unit {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #94a3b8;
 }
 
-.section-title {
-  font-size: 16px;
-  font-weight: 600;
-  margin: 0 0 6px;
-  color: #2c3354;
-  line-height: 1.5;
+.stat-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #f8fafc;
+  color: #64748b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  flex: none;
+}
+
+.stat-primary .stat-icon {
+  background: #fff7ed;
+  color: var(--sys-primary, #ff7d00);
 }
 
 .chart-hint {
@@ -888,13 +1058,6 @@ export default {
   color: #8a93b8;
   margin: 0 0 14px;
   line-height: 1.7;
-}
-
-.ai-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
 }
 
 .ai-meta {
@@ -913,111 +1076,12 @@ export default {
   line-height: 1.7;
 }
 
-/* 大模型输出保留换行和缩进，按纯文本展示 */
-.ai-text {
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-size: 14px;
-  line-height: 1.85;
-  color: #2c3354;
-  background: #faf9f8;
-  border-radius: 8px;
-  padding: 14px 16px;
-  text-align: left;
-}
-
-.ai-empty {
-  font-size: 13px;
-  color: #8a93b8;
-  padding: 12px 0 4px;
-}
-
-.ai-history-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: #606266;
-  margin: 4px 0 8px;
-}
-
-/* 分析记录折叠列表：标题行显示最新标记 + 分析时间 + 筛选条件，展开后显示完整分析结果 */
-.ai-collapse {
-  border-top: 1px solid #f3f1f1;
-  border-bottom: none;
-}
-
-.ai-collapse ::v-deep .el-collapse-item__header {
-  height: auto;
-  min-height: 44px;
-  line-height: 1.5;
-  padding: 8px 0;
-}
-
-.ai-collapse ::v-deep .el-collapse-item__content {
-  padding-bottom: 16px;
-}
-
-.ai-record-title {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex: 1;
-  min-width: 0;
-  padding-right: 12px;
-  font-size: 13px;
-  color: #2c3354;
-}
-
-.ai-record-time {
-  flex: none;
-  font-weight: 600;
-}
-
-.ai-record-cond {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: #8a93b8;
-  text-align: right;
-}
-
-.word-tag {
-  margin: 2px 6px 2px 0;
-}
-
-.question-list {
-  margin: 0;
-  padding-left: 20px;
-  max-height: 260px;
-  overflow-y: auto;
-}
-
-.question-item {
-  font-size: 13px;
-  line-height: 1.8;
-  color: #2c3354;
-}
-
-.question-text {
-  word-break: break-word;
-}
-
-.question-count {
-  margin-left: 8px;
-  color: var(--sys-primary, #eb6800);
-  white-space: nowrap;
-}
-
 .ai-actions {
-  margin-left: auto;
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-}
-
-.ai-actions ::v-deep .el-button--text {
-  padding: 0;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .ai-visual-meta {
@@ -1053,11 +1117,6 @@ export default {
   margin: 10px 0 0;
 }
 
-.no-words {
-  font-size: 13px;
-  color: #8a93b8;
-}
-
 .empty-state {
   display: flex;
   flex-direction: column;
@@ -1086,4 +1145,396 @@ export default {
   text-align: center;
 }
 
+.btn-primary,
+.btn-secondary,
+.btn-text,
+.time-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 12px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.btn-primary {
+  height: 40px;
+  padding: 0 18px;
+  border: none;
+  color: #fff;
+  background: linear-gradient(90deg, var(--sys-primary, #ff7d00), #fb923c);
+}
+
+.btn-primary:hover:not(:disabled) {
+  box-shadow: 0 8px 18px -8px var(--sys-primary, #ff7d00);
+}
+
+.btn-primary-ghost {
+  background: #fff;
+  color: var(--sys-primary, #ff7d00);
+  border: 1px solid var(--sys-primary, #ff7d00);
+}
+
+.btn-secondary {
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  color: #1e293b;
+}
+
+.btn-secondary:hover:not(:disabled) { background: #f8fafc; }
+
+.btn-text {
+  height: 40px;
+  padding: 0 10px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+}
+
+.btn-text:hover:not(:disabled) { color: var(--sys-primary, #ff7d00); }
+
+.btn-primary:disabled,
+.btn-secondary:disabled,
+.btn-text:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.filter-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  background: #fff;
+  border: 1px solid #f1f5f9;
+  border-radius: 16px;
+  box-shadow: 0 4px 20px -4px rgba(0, 0, 0, 0.05);
+  padding: 14px 16px;
+  margin-bottom: 18px;
+}
+
+.filter-left,
+.filter-mid,
+.filter-topn {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.filter-topn {
+  gap: 6px;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.filter-card ::v-deep .el-input__inner {
+  height: 40px;
+  line-height: 40px;
+  border-radius: 12px;
+  border-color: #e2e8f0;
+  color: #1e293b;
+}
+
+.filter-card ::v-deep .el-range-editor.el-input__inner {
+  padding: 0 8px;
+}
+
+.time-pill {
+  height: 32px;
+  padding: 0 14px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  border-radius: 999px;
+}
+
+.time-pill.on {
+  background: var(--sys-primary, #ff7d00);
+  color: #fff;
+  font-weight: 600;
+}
+
+.ai-trigger {
+  text-align: center;
+  background: linear-gradient(90deg, #fff7ed, #fffbeb);
+  border: 1px solid #ffedd5;
+  border-radius: 16px;
+  padding: 32px 20px;
+  margin-bottom: 18px;
+}
+
+.ai-trigger-icon {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+  color: var(--sys-primary, #ff7d00);
+  font-size: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ai-trigger h3 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.ai-trigger p {
+  max-width: 560px;
+  margin: 0 auto 16px;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.ai-trigger-eta {
+  margin: 12px 0 0 !important;
+  color: #94a3b8 !important;
+  font-size: 12px !important;
+}
+
+.data-card,
+.text-article,
+.empty-state {
+  background: #fff;
+  border: 1px solid #f1f5f9;
+  border-radius: 16px;
+  box-shadow: 0 4px 20px -4px rgba(0, 0, 0, 0.05), 0 2px 8px -2px rgba(0, 0, 0, 0.03);
+}
+
+.data-card { margin-bottom: 18px; overflow: hidden; }
+
+.data-tabs {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  height: 48px;
+  padding: 0 22px;
+  border-bottom: 1px solid #f1f5f9;
+  background: rgba(248, 250, 252, 0.7);
+}
+
+.data-tabs button {
+  height: 48px;
+  padding: 0;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #64748b;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.data-tabs button.on {
+  color: var(--sys-primary, #ff7d00);
+  border-bottom-color: var(--sys-primary, #ff7d00);
+  font-weight: 600;
+}
+
+.data-count { margin-left: auto; color: #94a3b8; font-size: 12px; }
+
+.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+
+.data-table th {
+  height: 42px;
+  text-align: left;
+  font-weight: 500;
+  color: #64748b;
+  font-size: 12px;
+  background: rgba(248, 250, 252, 0.45);
+}
+
+.data-table td { padding: 12px 0; border-bottom: 1px solid #f8fafc; vertical-align: top; }
+.data-table tr:hover td { background: rgba(248, 250, 252, 0.7); }
+.data-table th:first-child, .data-table td:first-child { padding-left: 22px; }
+.data-table th:last-child, .data-table td:last-child { padding-right: 22px; }
+.col-name { width: 18%; }
+.col-count { width: 12%; }
+.col-words { width: 18%; }
+
+.group-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.group-name i { color: #94a3b8; }
+.group-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+
+.count-cell { font-size: 18px; font-weight: 700; color: #1e293b; }
+.data-empty, .muted { color: #94a3b8; }
+
+.q-list { max-height: 108px; overflow: auto; }
+.q-item { display: flex; align-items: center; gap: 8px; line-height: 1.8; }
+.q-index { width: 16px; color: #94a3b8; flex: none; }
+.q-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-count {
+  flex: none;
+  background: #fff7ed;
+  color: var(--sys-primary, #ff7d00);
+  border-radius: 4px;
+  padding: 0 6px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.word-chip {
+  display: inline-block;
+  margin: 2px 6px 2px 0;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.data-foot {
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 22px;
+  border-top: 1px solid #f1f5f9;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.pager { display: flex; align-items: center; gap: 8px; }
+.pager button {
+  border: none;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  font-size: 12px;
+}
+.pager button:disabled { color: #cbd5e1; cursor: not-allowed; }
+.pager span {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--sys-primary, #ff7d00);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ai-result { margin-top: 6px; }
+
+.ai-result-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.ai-result-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.ai-sub, .ai-visual-meta, .ai-condition {
+  margin: 4px 0 0;
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.view-switch {
+  display: flex;
+  height: 32px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.view-switch button {
+  border: none;
+  background: #fff;
+  color: #64748b;
+  padding: 0 12px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.view-switch button.on {
+  background: var(--sys-primary, #ff7d00);
+  color: #fff;
+  font-weight: 600;
+}
+
+.history-select { width: 230px; }
+
+.text-conclusion {
+  background: linear-gradient(90deg, #0f172a, #1e293b);
+  border-radius: 16px;
+  padding: 22px 24px;
+  color: #fff;
+  margin-bottom: 18px;
+}
+
+.text-conclusion h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.text-conclusion i { color: #fdba74; }
+
+.text-conclusion p {
+  margin: 0;
+  color: #e2e8f0;
+  font-size: 14px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.text-article { padding: 8px 22px 18px; }
+.text-block h3 {
+  margin: 16px 0 8px;
+  padding-left: 10px;
+  border-left: 3px solid var(--sys-primary, #ff7d00);
+  font-size: 15px;
+  font-weight: 600;
+}
+.text-block p, .text-block li {
+  color: #334155;
+  font-size: 14px;
+  line-height: 1.85;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.text-block p { margin: 0 0 10px; }
+.text-block ul { margin: 0 0 12px; padding-left: 18px; }
+.text-empty { padding: 28px; text-align: center; color: #94a3b8; }
+
+.empty-state { margin-bottom: 18px; }
+
+@media (max-width: 1100px) {
+  .stat-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 </style>
