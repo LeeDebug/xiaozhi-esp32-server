@@ -252,8 +252,8 @@ export default {
       // 处理手动清空localstorage导致无法获取验证码的问题
       const token = localStorage.getItem('token')
       if (token) {
-        if (this.$route.path !== "/home") {
-          this.$router.push("/home");
+        if (this.$route.path !== "/device-analytics") {
+          this.$router.push("/device-analytics");
         }
       } else {
         this.captchaUuid = getUUID();
@@ -308,7 +308,7 @@ export default {
       Api.user.getUserInfo(({ data }) => {
         if (data.code === 0) {
           this.$store.commit("setUserInfo", data.data);
-          goToPage("/home");
+          goToPage("/device-analytics");
         } else {
           showDanger("用户信息获取失败");
         }

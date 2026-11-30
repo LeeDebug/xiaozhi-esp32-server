@@ -294,7 +294,7 @@ router.beforeEach((to, from, next) => {
   const isAnonRoute = anonRouteNames.has(to.name);
 
   if (isAnonRoute && token) {
-    next({ name: 'home', replace: true })
+    next({ name: 'DeviceAnalyticsDashboard', replace: true })
     return
   }
 
