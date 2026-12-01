@@ -1,5 +1,6 @@
 package xiaozhi.modules.llm.service.impl;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -12,14 +13,22 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestTemplate;
 
 import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import lombok.extern.slf4j.Slf4j;
+import xiaozhi.common.exception.RenException;
+import xiaozhi.modules.llm.dto.LlmChatMessageDTO;
 import xiaozhi.modules.llm.service.LLMService;
+import xiaozhi.modules.llm.service.LlmChatMessageSanitizer;
+import xiaozhi.modules.llm.vo.LlmChatModelVO;
+import xiaozhi.modules.llm.vo.LlmChatReplyVO;
 import xiaozhi.modules.model.entity.ModelConfigEntity;
 import xiaozhi.modules.model.service.ModelConfigService;
 
@@ -42,10 +51,22 @@ public class OpenAIStyleLLMServiceImpl implements LLMService {
         THINKING_DISABLED_DOMAINS.put("volces.com", thinkingDisabled);
     }
 
+    private static final String CHAT_SYSTEM_PROMPT = "你是小智管理后台的对话助手。请使用用户的语言，清晰、准确地回答问题。不要编造你无法确认的系统内部数据，也不要输出密钥、令牌或接口地址。";
+
     @Autowired
     private ModelConfigService modelConfigService;
 
     private final RestTemplate restTemplate = new RestTemplate();
+
+    /** 对话读超时放宽到 110 秒，避免长回复被默认超时掐断。 */
+    private final RestTemplate chatRestTemplate = buildChatRestTemplate();
+
+    private static RestTemplate buildChatRestTemplate() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(10000);
+        factory.setReadTimeout(110000);
+        return new RestTemplate(factory);
+    }
 
     /**
      * 根据域名自动禁用思考模式
@@ -472,5 +493,136 @@ public class OpenAIStyleLLMServiceImpl implements LLMService {
         }
 
         return null;
+    }
+
+    @Override
+    public LlmChatModelVO currentDefaultModel() {
+        LlmChatModelVO vo = new LlmChatModelVO();
+        ModelConfigEntity config = getDefaultLLMConfig();
+        if (config == null) {
+            vo.setAvailable(false);
+            return vo;
+        }
+        fillModelIdentity(vo, config);
+        vo.setAvailable(isAvailable(config.getId()));
+        return vo;
+    }
+
+    @Override
+    public LlmChatReplyVO chat(List<LlmChatMessageDTO> messages) {
+        ModelConfigEntity llmConfig = getDefaultLLMConfig();
+        if (llmConfig == null || llmConfig.getConfigJson() == null) {
+            throw new RenException("未找到可用的默认主语言模型，请先在模型配置中启用并设为默认");
+        }
+        if (!isAvailable(llmConfig.getId())) {
+            throw new RenException("默认主语言模型配置不完整，无法对话");
+        }
+
+        JSONObject configJson = llmConfig.getConfigJson();
+        String baseUrl = configJson.getStr("base_url");
+        String model = configJson.getStr("model_name");
+        String apiKey = configJson.getStr("api_key");
+        if ("ollama".equalsIgnoreCase(configJson.getStr("type"))) {
+            baseUrl = normalizeOllamaBaseUrl(baseUrl);
+            if (StringUtils.isBlank(apiKey)) {
+                apiKey = "ollama";
+            }
+        }
+        if (StringUtils.isBlank(baseUrl) || StringUtils.isBlank(apiKey)) {
+            throw new RenException("默认主语言模型配置不完整，无法对话");
+        }
+
+        List<Map<String, String>> history = LlmChatMessageSanitizer.sanitize(messages);
+        List<Map<String, Object>> payloadMessages = new ArrayList<>();
+        Map<String, Object> system = new HashMap<>();
+        system.put("role", "system");
+        system.put("content", CHAT_SYSTEM_PROMPT);
+        payloadMessages.add(system);
+        for (Map<String, String> item : history) {
+            Map<String, Object> message = new HashMap<>();
+            message.put("role", item.get("role"));
+            message.put("content", item.get("content"));
+            payloadMessages.add(message);
+        }
+
+        Double temperature = configJson.getDouble("temperature");
+        Integer maxTokens = configJson.getInt("max_tokens");
+
+        Map<String, Object> requestBody = new HashMap<>();
+        requestBody.put("model", StringUtils.isNotBlank(model) ? model : "gpt-3.5-turbo");
+        requestBody.put("messages", payloadMessages);
+        requestBody.put("temperature", temperature != null ? temperature : 0.7);
+        requestBody.put("max_tokens", maxTokens != null ? maxTokens : 2000);
+        applyThinkingDisabled(baseUrl, requestBody);
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("Authorization", "Bearer " + apiKey);
+        HttpEntity<Map<String, Object>> entity = new HttpEntity<>(requestBody, headers);
+
+        String apiUrl = baseUrl;
+        if (!apiUrl.endsWith("/chat/completions")) {
+            if (!apiUrl.endsWith("/")) {
+                apiUrl += "/";
+            }
+            apiUrl += "chat/completions";
+        }
+
+        try {
+            ResponseEntity<String> response = chatRestTemplate.exchange(
+                    apiUrl, HttpMethod.POST, entity, String.class);
+            String content = extractAssistantContent(response.getBody());
+            if (StringUtils.isBlank(content)) {
+                throw new RenException("模型未返回有效回复");
+            }
+            LlmChatReplyVO reply = new LlmChatReplyVO();
+            reply.setContent(content);
+            reply.setModelId(llmConfig.getId());
+            reply.setModelName(llmConfig.getModelName());
+            reply.setApiModel(model);
+            return reply;
+        } catch (RenException e) {
+            throw e;
+        } catch (ResourceAccessException e) {
+            log.error("调用默认主语言模型超时或网络不可达, modelId={}", llmConfig.getId(), e);
+            throw new RenException("大模型响应超时，请稍后重试");
+        } catch (HttpStatusCodeException e) {
+            log.error("调用默认主语言模型失败, modelId={}, status={}, body={}",
+                    llmConfig.getId(), e.getStatusCode().value(), e.getResponseBodyAsString());
+            throw new RenException("大模型调用失败，请检查默认主语言模型配置");
+        } catch (Exception e) {
+            log.error("调用默认主语言模型时发生异常, modelId={}", llmConfig.getId(), e);
+            throw new RenException("大模型调用失败，请稍后重试");
+        }
+    }
+
+    private static void fillModelIdentity(LlmChatModelVO vo, ModelConfigEntity config) {
+        vo.setModelId(config.getId());
+        vo.setModelName(config.getModelName());
+        vo.setModelCode(config.getModelCode());
+        JSONObject configJson = config.getConfigJson();
+        if (configJson != null) {
+            vo.setApiModel(configJson.getStr("model_name"));
+        }
+    }
+
+    private static String extractAssistantContent(String body) {
+        if (StringUtils.isBlank(body)) {
+            return null;
+        }
+        JSONObject responseJson = JSONUtil.parseObj(body);
+        JSONArray choices = responseJson.getJSONArray("choices");
+        if (choices == null || choices.isEmpty()) {
+            return null;
+        }
+        JSONObject messageObj = choices.getJSONObject(0).getJSONObject("message");
+        if (messageObj == null) {
+            return null;
+        }
+        String content = messageObj.getStr("content");
+        if (content == null) {
+            return null;
+        }
+        return content.replaceAll("(?s)<think>.*?</think>", "").trim();
     }
 }

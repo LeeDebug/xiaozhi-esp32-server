@@ -194,22 +194,11 @@
 
         <!-- AI数据分析下拉菜单（位于导航最右侧） -->
         <el-dropdown trigger="click" class="equipment-management more-dropdown" :class="{
-          'active-tab':
-            $route.path === '/data-push-config' ||
-            $route.path === '/data-preview' ||
-            $route.path === '/data-preview-dashboard' ||
-            $route.path === '/data-analysis' ||
-            $route.path === '/data-prediction'
+          'active-tab': isAiDataAnalysisActive
         }" @visible-change="handleAiDataAnalysisDropdownVisibleChange">
           <span class="el-dropdown-link">
             <img loading="lazy" alt="" src="@/assets/header/ai_data_analysis.svg" :style="{
-              filter:
-                $route.path === '/data-push-config' ||
-                  $route.path === '/data-preview' ||
-                  $route.path === '/data-preview-dashboard' ||
-                  $route.path === '/data-analysis' ||
-                  $route.path === '/data-prediction'
-                  ? 'brightness(0) invert(1)' : 'None',
+              filter: isAiDataAnalysisActive ? 'brightness(0) invert(1)' : 'None',
             }" />
             <span class="nav-text">{{ $t("header.aiDataAnalysis") }}</span>
             <i class="el-icon-arrow-down" :class="{ 'rotate-down': aiDataAnalysisDropdownVisible }"></i>
@@ -229,6 +218,9 @@
             </el-dropdown-item>
             <el-dropdown-item @click.native="handleRouter('dataPrediction')">
               {{ $t("header.dataPrediction") }}
+            </el-dropdown-item>
+            <el-dropdown-item @click.native="handleRouter('llmChat')">
+              {{ $t("header.llmChat") }}
             </el-dropdown-item>
           </el-dropdown-menu>
         </el-dropdown>
@@ -316,6 +308,7 @@ export default {
         dataPreviewDashboard: "/data-preview-dashboard",
         dataAnalysis: "/data-analysis",
         dataPrediction: "/data-prediction",
+        llmChat: "/llm-chat",
       }
     };
   },
@@ -329,6 +322,16 @@ export default {
       }),
       userInfo: (state) => state.userInfo,
     }),
+    isAiDataAnalysisActive() {
+      return [
+        '/data-push-config',
+        '/data-preview',
+        '/data-preview-dashboard',
+        '/data-analysis',
+        '/data-prediction',
+        '/llm-chat',
+      ].includes(this.$route.path);
+    },
     // “智能体管理”下拉对应的页面，任一页面激活时该标签高亮
     isSmartManagementActive() {
       return ['/home', '/role-config', '/device-management', '/device-analytics', '/voice-print'].includes(this.$route.path);

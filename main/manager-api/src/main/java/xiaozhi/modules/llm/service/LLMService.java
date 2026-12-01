@@ -1,5 +1,11 @@
 package xiaozhi.modules.llm.service;
 
+import java.util.List;
+
+import xiaozhi.modules.llm.dto.LlmChatMessageDTO;
+import xiaozhi.modules.llm.vo.LlmChatModelVO;
+import xiaozhi.modules.llm.vo.LlmChatReplyVO;
+
 /**
  * LLM服务接口
  * 支持多种大模型调用
@@ -76,4 +82,15 @@ public interface LLMService {
      * @return 标题（约15字）
      */
     String generateTitle(String conversation, String modelId);
+
+    /**
+     * 当前默认的主语言模型（isDefault=1 的启用 LLM，否则取第一个启用项）。
+     * 不返回密钥和接口地址。
+     */
+    LlmChatModelVO currentDefaultModel();
+
+    /**
+     * 使用当前默认主语言模型进行多轮对话。
+     */
+    LlmChatReplyVO chat(List<LlmChatMessageDTO> messages);
 }

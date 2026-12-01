@@ -261,6 +261,14 @@ const routes = [
       return import('../views/DataPrediction.vue')
     }
   },
+  // AI数据分析 - AI大模型对话
+  {
+    path: '/llm-chat',
+    name: 'LlmChat',
+    component: function () {
+      return import('../views/LlmChat.vue')
+    }
+  },
 ]
 const router = new VueRouter({
   base: process.env.VUE_APP_PUBLIC_PATH || '/',

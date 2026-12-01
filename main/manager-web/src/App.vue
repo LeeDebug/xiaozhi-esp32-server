@@ -1,6 +1,7 @@
 <template>
   <div id="app">
     <router-view />
+    <ai-chat-float v-if="showAiChatFloat" />
     <cache-viewer v-if="isCDNEnabled" :visible.sync="showCacheViewer" />
   </div>
 </template>
@@ -46,13 +47,25 @@ nav {
 </style>
 <script>
 import CacheViewer from '@/components/CacheViewer.vue';
+import AiChatFloat from '@/components/AiChatFloat.vue';
 import { logCacheStatus } from '@/utils/cacheViewer';
 import { getActivePrimary } from '@/utils/theme';
+
+const ANON_ROUTES = ['login', 'Register', 'RetrievePassword', 'welcome'];
 
 export default {
   name: 'App',
   components: {
-    CacheViewer
+    CacheViewer,
+    AiChatFloat
+  },
+  computed: {
+    showAiChatFloat() {
+      const route = this.$route || {};
+      if (!route.name || ANON_ROUTES.includes(route.name)) return false;
+      if (route.path === '/llm-chat') return false;
+      return !!localStorage.getItem('token');
+    }
   },
   data() {
     return {

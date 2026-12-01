@@ -15,6 +15,7 @@ import correctWord from './module/correctWord.js'
 import addressBook from './module/addressBook.js'
 import dataReport from './module/dataReport.js'
 import dataAnalysis from './module/dataAnalysis.js'
+import llmChat from './module/llmChat.js'
 
 
 
@@ -51,5 +52,6 @@ export default {
     correctWord,
     addressBook,
     dataReport,
-    dataAnalysis
+    dataAnalysis,
+    llmChat
   }
