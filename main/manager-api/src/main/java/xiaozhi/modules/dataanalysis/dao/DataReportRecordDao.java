@@ -109,6 +109,52 @@ public interface DataReportRecordDao extends BaseDao<DataReportRecordEntity> {
     List<Map<String, Object>> selectDeviceUploads(@Param("offsetHours") int offsetHours,
             @Param("userId") Long userId, @Param("viewAll") boolean viewAll);
 
+    /**
+     * 每个设备、每个指标在时间窗内的最新一条。keysCsv / idCsv 为逗号分隔，且不含逗号本身。
+     * restricted=1 时只保留 idCsv 里的 MAC 或设备 ID。
+     */
+    @Select("SELECT r.device_id AS deviceId, r.mac_address AS macAddress, r.metric_key AS metricKey, "
+            + "r.metric_name AS metricName, r.value AS value, r.status AS status, r.value_range AS valueRange, "
+            + "r.report_time AS reportTime FROM data_report_record r "
+            + "INNER JOIN (SELECT r2.device_id, r2.metric_key, MAX(r2.report_time) AS mt "
+            + "FROM data_report_record r2 WHERE r2.report_time >= #{since} AND FIND_IN_SET(r2.metric_key, #{keysCsv}) "
+            + "AND (#{viewAll} = 1 OR EXISTS (SELECT 1 FROM ai_device d WHERE d.user_id = #{userId} "
+            + "AND (d.client_id = r2.device_id OR d.id = r2.device_id OR d.mac_address = r2.device_id "
+            + "OR d.mac_address = r2.mac_address))) "
+            + "GROUP BY r2.device_id, r2.metric_key) t "
+            + "ON r.device_id = t.device_id AND r.metric_key = t.metric_key AND r.report_time = t.mt "
+            + "WHERE " + SCOPE_CONDITION
+            + " AND (#{restricted} = 0 OR FIND_IN_SET(LOWER(r.mac_address), #{idCsv}) "
+            + "OR FIND_IN_SET(LOWER(r.device_id), #{idCsv})) "
+            + "ORDER BY r.report_time DESC LIMIT 800")
+    List<Map<String, Object>> selectLatestMetricSnapshots(@Param("since") Date since, @Param("keysCsv") String keysCsv,
+            @Param("restricted") int restricted, @Param("idCsv") String idCsv, @Param("userId") Long userId,
+            @Param("viewAll") boolean viewAll);
+
+    @Select("SELECT COUNT(*) FROM data_report_record r WHERE r.status = 0 AND r.report_time >= #{since} "
+            + "AND FIND_IN_SET(r.metric_key, #{keysCsv}) AND " + SCOPE_CONDITION
+            + " AND (#{restricted} = 0 OR FIND_IN_SET(LOWER(r.mac_address), #{idCsv}) "
+            + "OR FIND_IN_SET(LOWER(r.device_id), #{idCsv}))")
+    Long countAbnormalMetrics(@Param("since") Date since, @Param("keysCsv") String keysCsv,
+            @Param("restricted") int restricted, @Param("idCsv") String idCsv, @Param("userId") Long userId,
+            @Param("viewAll") boolean viewAll);
+
+    @Select("SELECT r.device_id AS deviceId, r.mac_address AS macAddress, r.metric_name AS metricName, "
+            + "r.value AS value, r.report_time AS reportTime FROM data_report_record r "
+            + "WHERE r.status = 0 AND r.report_time >= #{since} AND FIND_IN_SET(r.metric_key, #{keysCsv}) AND "
+            + SCOPE_CONDITION
+            + " AND (#{restricted} = 0 OR FIND_IN_SET(LOWER(r.mac_address), #{idCsv}) "
+            + "OR FIND_IN_SET(LOWER(r.device_id), #{idCsv})) "
+            + "ORDER BY r.report_time DESC LIMIT 8")
+    List<Map<String, Object>> selectRecentAbnormalMetrics(@Param("since") Date since, @Param("keysCsv") String keysCsv,
+            @Param("restricted") int restricted, @Param("idCsv") String idCsv, @Param("userId") Long userId,
+            @Param("viewAll") boolean viewAll);
+
+    @Select("SELECT COALESCE(NULLIF(alias, ''), mac_address, id) AS name, mac_address AS macAddress, "
+            + "COALESCE(NULLIF(client_id, ''), id) AS deviceId FROM ai_device "
+            + "WHERE (#{viewAll} = 1 OR user_id = #{userId}) ORDER BY id LIMIT 50")
+    List<Map<String, Object>> selectVisibleDevices(@Param("userId") Long userId, @Param("viewAll") boolean viewAll);
+
     @Select("SELECT DAYOFWEEK(DATE_ADD(r.report_time, INTERVAL #{offsetHours} HOUR)) AS dow, "
             + "HOUR(DATE_ADD(r.report_time, INTERVAL #{offsetHours} HOUR)) AS hr, COUNT(*) AS cnt "
             + "FROM data_report_record r WHERE " + SCOPE_CONDITION

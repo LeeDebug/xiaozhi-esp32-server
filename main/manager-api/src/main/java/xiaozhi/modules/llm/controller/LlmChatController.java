@@ -14,6 +14,7 @@ import lombok.AllArgsConstructor;
 import xiaozhi.common.utils.Result;
 import xiaozhi.modules.llm.dto.LlmChatRequestDTO;
 import xiaozhi.modules.llm.service.LLMService;
+import xiaozhi.modules.llm.service.impl.LlmChatOrchestrator;
 import xiaozhi.modules.llm.vo.LlmChatModelVO;
 import xiaozhi.modules.llm.vo.LlmChatReplyVO;
 
@@ -24,6 +25,7 @@ import xiaozhi.modules.llm.vo.LlmChatReplyVO;
 public class LlmChatController {
 
     private final LLMService llmService;
+    private final LlmChatOrchestrator llmChatOrchestrator;
 
     @GetMapping("/model")
     @Operation(summary = "当前默认主语言模型")
@@ -36,6 +38,6 @@ public class LlmChatController {
     @Operation(summary = "与默认主语言模型对话")
     @RequiresPermissions("sys:role:normal")
     public Result<LlmChatReplyVO> completions(@Valid @RequestBody LlmChatRequestDTO dto) {
-        return new Result<LlmChatReplyVO>().ok(llmService.chat(dto.getMessages()));
+        return new Result<LlmChatReplyVO>().ok(llmChatOrchestrator.reply(dto.getMessages()));
     }
 }

@@ -93,4 +93,14 @@ public interface LLMService {
      * 使用当前默认主语言模型进行多轮对话。
      */
     LlmChatReplyVO chat(List<LlmChatMessageDTO> messages);
+
+    /**
+     * 多轮对话，并在系统提示后附加一段只读数据摘要。
+     */
+    LlmChatReplyVO chat(List<LlmChatMessageDTO> messages, String dataContext);
+
+    /**
+     * 单轮补全，供数据域分类等短调用使用。
+     */
+    String complete(String systemPrompt, String userContent);
 }

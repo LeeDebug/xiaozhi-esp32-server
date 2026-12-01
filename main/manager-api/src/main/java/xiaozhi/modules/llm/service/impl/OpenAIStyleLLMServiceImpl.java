@@ -510,6 +510,45 @@ public class OpenAIStyleLLMServiceImpl implements LLMService {
 
     @Override
     public LlmChatReplyVO chat(List<LlmChatMessageDTO> messages) {
+        return chat(messages, null);
+    }
+
+    @Override
+    public LlmChatReplyVO chat(List<LlmChatMessageDTO> messages, String dataContext) {
+        List<Map<String, String>> history = LlmChatMessageSanitizer.sanitize(messages);
+        List<Map<String, Object>> payloadMessages = new ArrayList<>();
+        for (Map<String, String> item : history) {
+            Map<String, Object> message = new HashMap<>();
+            message.put("role", item.get("role"));
+            message.put("content", item.get("content"));
+            payloadMessages.add(message);
+        }
+        String systemPrompt = CHAT_SYSTEM_PROMPT;
+        if (StringUtils.isNotBlank(dataContext)) {
+            systemPrompt = systemPrompt + "\n\n" + dataContext;
+        }
+        ModelCall call = callDefaultModel(systemPrompt, payloadMessages, null, null);
+        LlmChatReplyVO reply = new LlmChatReplyVO();
+        reply.setContent(call.content());
+        reply.setModelId(call.modelId());
+        reply.setModelName(call.modelName());
+        reply.setApiModel(call.apiModel());
+        return reply;
+    }
+
+    @Override
+    public String complete(String systemPrompt, String userContent) {
+        Map<String, Object> message = new HashMap<>();
+        message.put("role", "user");
+        message.put("content", userContent == null ? "" : userContent);
+        return callDefaultModel(systemPrompt, List.of(message), 0.0, 300).content();
+    }
+
+    /**
+     * temperature 或 maxTokens 为空时，沿用模型配置里的值。
+     */
+    private ModelCall callDefaultModel(String systemPrompt, List<Map<String, Object>> messages, Double temperature,
+            Integer maxTokens) {
         ModelConfigEntity llmConfig = getDefaultLLMConfig();
         if (llmConfig == null || llmConfig.getConfigJson() == null) {
             throw new RenException("未找到可用的默认主语言模型，请先在模型配置中启用并设为默认");
@@ -532,27 +571,22 @@ public class OpenAIStyleLLMServiceImpl implements LLMService {
             throw new RenException("默认主语言模型配置不完整，无法对话");
         }
 
-        List<Map<String, String>> history = LlmChatMessageSanitizer.sanitize(messages);
         List<Map<String, Object>> payloadMessages = new ArrayList<>();
         Map<String, Object> system = new HashMap<>();
         system.put("role", "system");
-        system.put("content", CHAT_SYSTEM_PROMPT);
+        system.put("content", systemPrompt);
         payloadMessages.add(system);
-        for (Map<String, String> item : history) {
-            Map<String, Object> message = new HashMap<>();
-            message.put("role", item.get("role"));
-            message.put("content", item.get("content"));
-            payloadMessages.add(message);
-        }
+        payloadMessages.addAll(messages);
 
-        Double temperature = configJson.getDouble("temperature");
-        Integer maxTokens = configJson.getInt("max_tokens");
-
+        Double configuredTemperature = configJson.getDouble("temperature");
+        Integer configuredMaxTokens = configJson.getInt("max_tokens");
         Map<String, Object> requestBody = new HashMap<>();
         requestBody.put("model", StringUtils.isNotBlank(model) ? model : "gpt-3.5-turbo");
         requestBody.put("messages", payloadMessages);
-        requestBody.put("temperature", temperature != null ? temperature : 0.7);
-        requestBody.put("max_tokens", maxTokens != null ? maxTokens : 2000);
+        requestBody.put("temperature", temperature != null ? temperature
+                : (configuredTemperature != null ? configuredTemperature : 0.7));
+        requestBody.put("max_tokens", maxTokens != null ? maxTokens
+                : (configuredMaxTokens != null ? configuredMaxTokens : 2000));
         applyThinkingDisabled(baseUrl, requestBody);
 
         HttpHeaders headers = new HttpHeaders();
@@ -575,12 +609,7 @@ public class OpenAIStyleLLMServiceImpl implements LLMService {
             if (StringUtils.isBlank(content)) {
                 throw new RenException("模型未返回有效回复");
             }
-            LlmChatReplyVO reply = new LlmChatReplyVO();
-            reply.setContent(content);
-            reply.setModelId(llmConfig.getId());
-            reply.setModelName(llmConfig.getModelName());
-            reply.setApiModel(model);
-            return reply;
+            return new ModelCall(content, llmConfig.getId(), llmConfig.getModelName(), model);
         } catch (RenException e) {
             throw e;
         } catch (ResourceAccessException e) {
@@ -594,6 +623,9 @@ public class OpenAIStyleLLMServiceImpl implements LLMService {
             log.error("调用默认主语言模型时发生异常, modelId={}", llmConfig.getId(), e);
             throw new RenException("大模型调用失败，请稍后重试");
         }
+    }
+
+    private record ModelCall(String content, String modelId, String modelName, String apiModel) {
     }
 
     private static void fillModelIdentity(LlmChatModelVO vo, ModelConfigEntity config) {

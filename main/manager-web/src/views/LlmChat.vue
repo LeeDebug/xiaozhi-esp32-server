@@ -53,7 +53,15 @@
                 :class="item.role"
               >
                 <div class="avatar">{{ item.role === 'user' ? $t('aiChat.you') : 'AI' }}</div>
-                <div class="bubble">{{ item.content }}</div>
+                <div class="bubble-wrap">
+                  <div v-if="item.sources && item.sources.length" class="sources">
+                    <span class="source-label">{{ $t('aiChat.readPrefix') }}</span>
+                    <span v-for="source in item.sources" :key="source.domain" class="source-chip">
+                      {{ source.label }} · {{ source.detail }}
+                    </span>
+                  </div>
+                  <div class="bubble">{{ item.content }}</div>
+                </div>
               </div>
 
               <div v-if="sending" class="row assistant">
@@ -195,7 +203,11 @@ export default {
         this.sending = false
         const body = res && res.data
         if (body && body.code === 0 && body.data && body.data.content) {
-          this.messages.push({ role: 'assistant', content: body.data.content })
+          this.messages.push({
+            role: 'assistant',
+            content: body.data.content,
+            sources: Array.isArray(body.data.sources) ? body.data.sources : [],
+          })
           if (body.data.modelName) this.model.modelName = body.data.modelName
           if (body.data.apiModel) this.model.apiModel = body.data.apiModel
           this.persist()
@@ -421,8 +433,35 @@ export default {
   background: #111827;
 }
 
-.bubble {
+.bubble-wrap {
   max-width: min(720px, 78%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.source-label {
+  font-size: 12px;
+  color: #9a3412;
+}
+
+.source-chip {
+  font-size: 12px;
+  color: #9a3412;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.bubble {
   padding: 10px 14px;
   border-radius: 14px;
   line-height: 1.65;
@@ -431,6 +470,10 @@ export default {
   word-break: break-word;
   background: #f3f4f6;
   color: #111827;
+}
+
+.row.user .bubble-wrap {
+  align-items: flex-end;
 }
 
 .row.user .bubble {

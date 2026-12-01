@@ -1,5 +1,7 @@
 package xiaozhi.modules.llm.vo;
 
+import java.util.List;
+
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
@@ -18,4 +20,7 @@ public class LlmChatReplyVO {
 
     @Schema(description = "供应商侧的模型名")
     private String apiModel;
+
+    @Schema(description = "回答前自动读取的数据来源，普通闲聊为空")
+    private List<LlmChatSourceVO> sources;
 }

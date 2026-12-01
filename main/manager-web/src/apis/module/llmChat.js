@@ -1,7 +1,7 @@
 import { getServiceUrl } from '../api';
 import RequestService from '../httpRequest';
 
-const CHAT_TIMEOUT_MS = 130000;
+const CHAT_TIMEOUT_MS = 180000;
 
 function failResult(msg) {
   return { data: { code: -1, msg: msg || '' } };

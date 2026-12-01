@@ -1,0 +1,386 @@
+package xiaozhi.modules.llm.service.impl;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+import org.apache.commons.lang3.StringUtils;
+import org.springframework.stereotype.Service;
+
+import lombok.RequiredArgsConstructor;
+import xiaozhi.common.page.PageData;
+import xiaozhi.modules.agent.dto.ChatRecordQueryDTO;
+import xiaozhi.modules.agent.service.AgentChatHistoryService;
+import xiaozhi.modules.agent.service.ChatWakeupWordFilter;
+import xiaozhi.modules.agent.vo.ChatRecordVO;
+import xiaozhi.modules.dataanalysis.dao.DataReportRecordDao;
+import xiaozhi.modules.llm.service.LlmChatIntent;
+import xiaozhi.modules.llm.service.LlmDataDomainCatalog;
+import xiaozhi.modules.llm.service.LlmDataReadResult;
+import xiaozhi.modules.llm.vo.LlmChatSourceVO;
+import xiaozhi.modules.security.user.SecurityUser;
+import xiaozhi.modules.sys.service.UserDataScopeService;
+
+/**
+ * 按数据域读取当前用户可见的摘要。只读，不改设备寄存器。
+ */
+@Service
+@RequiredArgsConstructor
+public class LlmDataReadService {
+
+    private static final DateTimeFormatter CHINA_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+            .withZone(ZoneId.of("Asia/Shanghai"));
+    private static final int DIGEST_BUDGET = 5500;
+    private static final int CHAT_EACH_SIDE = 40;
+
+    private final DataReportRecordDao dataReportRecordDao;
+    private final AgentChatHistoryService agentChatHistoryService;
+    private final ChatWakeupWordFilter chatWakeupWordFilter;
+    private final UserDataScopeService userDataScopeService;
+
+    public LlmDataReadResult read(LlmChatIntent intent) {
+        StringBuilder digest = new StringBuilder();
+        List<LlmChatSourceVO> sources = new ArrayList<>();
+        DevicePick pick = resolveDevices(intent.device());
+        for (String domain : intent.domains()) {
+            int hours = intent.hours() > 0 ? intent.hours() : LlmDataDomainCatalog.defaultHours(domain);
+            if (LlmDataDomainCatalog.CHAT.equals(domain)) {
+                appendChat(digest, sources, pick, hours);
+            } else if (LlmDataDomainCatalog.CLIMATE.equals(domain)) {
+                appendClimate(digest, sources);
+            } else {
+                appendMetrics(digest, sources, domain, pick, hours);
+            }
+        }
+        return new LlmDataReadResult(digest.toString().trim(), sources);
+    }
+
+    private void appendClimate(StringBuilder digest, List<LlmChatSourceVO> sources) {
+        digest.append("【环控】当前系统没有接入环控数据（温度、湿度、通风、二氧化碳等）。")
+                .append("不要用灯光、水温或其他分组代替，直接说明当前没有环控数据。\n");
+        sources.add(source(LlmDataDomainCatalog.CLIMATE, "未接入"));
+    }
+
+    private void appendChat(StringBuilder digest, List<LlmChatSourceVO> sources, DevicePick pick, int hours) {
+        if (pick.unmatched()) {
+            digest.append("【对话记录】没有找到名为「").append(pick.hint()).append("」的可见设备，因此没有查询会话。\n");
+            sources.add(source(LlmDataDomainCatalog.CHAT, "未找到设备"));
+            return;
+        }
+        long since = System.currentTimeMillis() - hours * 3600_000L;
+        String mac = pick.singleMac();
+        List<ChatRecordVO> merged = new ArrayList<>();
+        long total = 0;
+        for (int chatType : new int[] { 1, 2 }) {
+            ChatRecordQueryDTO query = new ChatRecordQueryDTO();
+            query.setPage(1);
+            query.setLimit(CHAT_EACH_SIDE);
+            query.setChatType(chatType);
+            query.setStartTime(since);
+            query.setEndTime(System.currentTimeMillis());
+            if (mac != null) {
+                query.setMacAddress(mac);
+            }
+            PageData<ChatRecordVO> page = agentChatHistoryService.getChatRecordPage(query, SecurityUser.getUserId());
+            if (page != null && page.getList() != null) {
+                merged.addAll(page.getList());
+                total += page.getTotal();
+            }
+        }
+        merged.sort((a, b) -> Long.compare(
+                a.getCreatedAtMs() == null ? 0L : a.getCreatedAtMs(),
+                b.getCreatedAtMs() == null ? 0L : b.getCreatedAtMs()));
+        List<String> wakeup = chatWakeupWordFilter.activeWords();
+        digest.append("【对话记录】近").append(hours).append("小时");
+        if (mac != null) {
+            digest.append("，设备 ").append(mac);
+        } else if (StringUtils.isNotBlank(pick.hint())) {
+            digest.append("，匹配到多台设备，未按单台收窄");
+        } else {
+            digest.append("，范围为当前账号可见的会话");
+        }
+        digest.append("。命中约 ").append(total).append(" 条，下面按时间从早到晚摘录。\n");
+        int kept = 0;
+        for (ChatRecordVO row : merged) {
+            if (row.getChatType() != null && row.getChatType() == 3) {
+                continue;
+            }
+            String content = ChatWakeupWordFilter.strip(row.getContent(), wakeup);
+            if (StringUtils.isBlank(content)) {
+                continue;
+            }
+            if (content.length() > 180) {
+                content = content.substring(0, 180) + "…";
+            }
+            String who = row.getChatType() != null && row.getChatType() == 1 ? "用户" : "助手";
+            String device = StringUtils.defaultIfBlank(row.getDeviceAlias(), row.getMacAddress());
+            digest.append("- ").append(StringUtils.defaultString(row.getCreatedAtText()))
+                    .append(" | ").append(StringUtils.defaultIfBlank(device, "未知设备"))
+                    .append(" | ").append(who).append(" | ").append(content).append('\n');
+            kept++;
+            if (digest.length() > DIGEST_BUDGET) {
+                digest.append("（摘录已达到长度上限）\n");
+                break;
+            }
+        }
+        if (kept == 0) {
+            digest.append("该时间窗内没有可读的对话正文。\n");
+        }
+        sources.add(source(LlmDataDomainCatalog.CHAT, "近" + hours + "小时 · " + kept + "条摘录"));
+    }
+
+    private void appendMetrics(StringBuilder digest, List<LlmChatSourceVO> sources, String domain, DevicePick pick,
+            int hours) {
+        String label = LlmDataDomainCatalog.label(domain);
+        if (pick.unmatched()) {
+            digest.append("【").append(label).append("】没有找到名为「").append(pick.hint()).append("」的可见设备。\n");
+            sources.add(source(domain, "未找到设备"));
+            return;
+        }
+        List<String> keys = LlmDataDomainCatalog.metricKeys(domain);
+        Date since = new Date(System.currentTimeMillis() - hours * 3600_000L);
+        Long userId = userDataScopeService.currentUserId();
+        boolean viewAll = userDataScopeService.canViewAllUserData();
+        String keysCsv = String.join(",", keys);
+        String idCsv = pick.idCsv();
+        int restricted = pick.restricted() ? 1 : 0;
+        List<Map<String, Object>> rows = dataReportRecordDao.selectLatestMetricSnapshots(
+                since, keysCsv, restricted, idCsv, userId, viewAll);
+        Long abnormal = dataReportRecordDao.countAbnormalMetrics(
+                since, keysCsv, restricted, idCsv, userId, viewAll);
+        List<Map<String, Object>> recentAbnormal = dataReportRecordDao.selectRecentAbnormalMetrics(
+                since, keysCsv, restricted, idCsv, userId, viewAll);
+
+        Map<String, List<Map<String, Object>>> byDevice = new LinkedHashMap<>();
+        if (rows != null) {
+            for (Map<String, Object> row : rows) {
+                String deviceKey = deviceKey(row);
+                byDevice.computeIfAbsent(deviceKey, key -> new ArrayList<>()).add(row);
+                if (byDevice.size() > LlmDataDomainCatalog.MAX_DEVICES) {
+                    byDevice.remove(deviceKey);
+                    break;
+                }
+            }
+        }
+        digest.append("【").append(label).append("】近").append(hours).append("小时，每个指标只保留最新一条。");
+        digest.append(pick.note());
+        if (byDevice.size() >= LlmDataDomainCatalog.MAX_DEVICES) {
+            digest.append("设备超过 ").append(LlmDataDomainCatalog.MAX_DEVICES).append(" 台时只保留最近上报的 ")
+                    .append(LlmDataDomainCatalog.MAX_DEVICES).append(" 台。");
+        }
+        digest.append('\n');
+        if (byDevice.isEmpty()) {
+            digest.append("该时间窗内没有").append(label).append("上报。不要编造数值。\n");
+            sources.add(source(domain, "近" + hours + "小时 · 无数据"));
+            return;
+        }
+        for (Map.Entry<String, List<Map<String, Object>>> entry : byDevice.entrySet()) {
+            digest.append("设备 ").append(displayName(entry.getKey(), pick)).append("：\n");
+            for (Map<String, Object> row : entry.getValue()) {
+                digest.append("- ").append(StringUtils.defaultIfBlank(str(row.get("metricName")), str(row.get("metricKey"))))
+                        .append('=').append(number(row.get("value")))
+                        .append(" | ").append(statusText(row.get("status")))
+                        .append(" | ").append(formatTime(row.get("reportTime")));
+                String range = str(row.get("valueRange"));
+                if (StringUtils.isNotBlank(range)) {
+                    digest.append(" | 含义：").append(range.length() > 60 ? range.substring(0, 60) + "…" : range);
+                }
+                digest.append('\n');
+                if (digest.length() > DIGEST_BUDGET) {
+                    digest.append("（指标摘录已达到长度上限）\n");
+                    break;
+                }
+            }
+            if (digest.length() > DIGEST_BUDGET) {
+                break;
+            }
+        }
+        long abnormalCount = abnormal == null ? 0L : abnormal;
+        digest.append("时间窗内异常条数：").append(abnormalCount).append("。\n");
+        if (recentAbnormal != null && !recentAbnormal.isEmpty()) {
+            digest.append("最近异常：\n");
+            for (Map<String, Object> row : recentAbnormal) {
+                digest.append("- ").append(displayName(deviceKey(row), pick)).append(" | ")
+                        .append(str(row.get("metricName"))).append('=').append(number(row.get("value")))
+                        .append(" | ").append(formatTime(row.get("reportTime"))).append('\n');
+            }
+        }
+        sources.add(source(domain, "近" + hours + "小时 · " + byDevice.size() + "台设备"));
+    }
+
+    private DevicePick resolveDevices(String hint) {
+        boolean viewAll = userDataScopeService.canViewAllUserData();
+        Long userId = userDataScopeService.currentUserId();
+        List<Map<String, Object>> devices = dataReportRecordDao.selectVisibleDevices(userId, viewAll);
+        if (devices == null) {
+            devices = List.of();
+        }
+        if (StringUtils.isBlank(hint)) {
+            return DevicePick.all(devices.size());
+        }
+        String needle = hint.trim().toLowerCase(Locale.ROOT);
+        List<Map<String, Object>> matched = new ArrayList<>();
+        for (Map<String, Object> device : devices) {
+            String name = str(device.get("name")).toLowerCase(Locale.ROOT);
+            String mac = str(device.get("macAddress")).toLowerCase(Locale.ROOT);
+            String deviceId = str(device.get("deviceId")).toLowerCase(Locale.ROOT);
+            if (name.contains(needle) || mac.contains(needle) || deviceId.contains(needle)
+                    || needle.contains(mac) && mac.length() >= 4) {
+                matched.add(device);
+            }
+        }
+        if (matched.isEmpty()) {
+            return DevicePick.unmatched(hint.trim());
+        }
+        return DevicePick.matched(hint.trim(), matched);
+    }
+
+    private static LlmChatSourceVO source(String domain, String detail) {
+        LlmChatSourceVO vo = new LlmChatSourceVO();
+        vo.setDomain(domain);
+        vo.setLabel(LlmDataDomainCatalog.label(domain));
+        vo.setDetail(detail);
+        return vo;
+    }
+
+    private static String deviceKey(Map<String, Object> row) {
+        String mac = str(row.get("macAddress"));
+        if (StringUtils.isNotBlank(mac)) {
+            return mac;
+        }
+        return str(row.get("deviceId"));
+    }
+
+    private static String displayName(String key, DevicePick pick) {
+        String name = pick.nameOf(key);
+        return StringUtils.isNotBlank(name) ? name : key;
+    }
+
+    private static String formatTime(Object value) {
+        if (value instanceof Date date) {
+            return CHINA_TIME.format(Instant.ofEpochMilli(date.getTime()));
+        }
+        return "";
+    }
+
+    private static String statusText(Object status) {
+        if (status == null) {
+            return "未知";
+        }
+        String text = String.valueOf(status);
+        return "0".equals(text) ? "异常" : "正常";
+    }
+
+    private static String number(Object value) {
+        if (value == null) {
+            return "";
+        }
+        if (value instanceof BigDecimal decimal) {
+            return decimal.stripTrailingZeros().toPlainString();
+        }
+        return String.valueOf(value);
+    }
+
+    private static String str(Object value) {
+        return value == null ? "" : String.valueOf(value).trim();
+    }
+
+    private static final class DevicePick {
+        private final boolean unmatched;
+        private final boolean restricted;
+        private final String hint;
+        private final String idCsv;
+        private final String singleMac;
+        private final String note;
+        private final Map<String, String> names;
+
+        private DevicePick(boolean unmatched, boolean restricted, String hint, String idCsv, String singleMac,
+                String note, Map<String, String> names) {
+            this.unmatched = unmatched;
+            this.restricted = restricted;
+            this.hint = hint;
+            this.idCsv = idCsv;
+            this.singleMac = singleMac;
+            this.note = note;
+            this.names = names;
+        }
+
+        static DevicePick all(int visible) {
+            String note = visible == 0 ? "当前账号下没有可见设备。" : "未指定设备，汇总可见设备。";
+            return new DevicePick(false, false, "", "", null, note, Map.of());
+        }
+
+        static DevicePick unmatched(String hint) {
+            return new DevicePick(true, true, hint, "", null, "", Map.of());
+        }
+
+        static DevicePick matched(String hint, List<Map<String, Object>> devices) {
+            List<String> ids = new ArrayList<>();
+            Map<String, String> names = new LinkedHashMap<>();
+            String onlyMac = null;
+            for (Map<String, Object> device : devices) {
+                String mac = str(device.get("macAddress"));
+                String deviceId = str(device.get("deviceId"));
+                String name = str(device.get("name"));
+                if (StringUtils.isNotBlank(mac)) {
+                    ids.add(mac.toLowerCase(Locale.ROOT));
+                    names.put(mac, StringUtils.defaultIfBlank(name, mac));
+                    names.put(mac.toLowerCase(Locale.ROOT), StringUtils.defaultIfBlank(name, mac));
+                    onlyMac = mac;
+                }
+                if (StringUtils.isNotBlank(deviceId)) {
+                    ids.add(deviceId.toLowerCase(Locale.ROOT));
+                    names.put(deviceId, StringUtils.defaultIfBlank(name, deviceId));
+                    names.put(deviceId.toLowerCase(Locale.ROOT), StringUtils.defaultIfBlank(name, deviceId));
+                }
+            }
+            String note = devices.size() == 1
+                    ? "已按设备「" + hint + "」收窄。"
+                    : "「" + hint + "」匹配到 " + devices.size() + " 台设备。";
+            return new DevicePick(false, true, hint, String.join(",", ids),
+                    devices.size() == 1 ? onlyMac : null, note, names);
+        }
+
+        boolean unmatched() {
+            return unmatched;
+        }
+
+        boolean restricted() {
+            return restricted;
+        }
+
+        String hint() {
+            return hint;
+        }
+
+        String idCsv() {
+            return idCsv;
+        }
+
+        String singleMac() {
+            return singleMac;
+        }
+
+        String note() {
+            return note;
+        }
+
+        String nameOf(String key) {
+            if (key == null) {
+                return "";
+            }
+            String name = names.get(key);
+            if (name != null) {
+                return name;
+            }
+            return names.getOrDefault(key.toLowerCase(Locale.ROOT), "");
+        }
+    }
+}
