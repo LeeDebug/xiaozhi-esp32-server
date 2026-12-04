@@ -34,7 +34,7 @@
 
         <el-form-item :label="$t('paramDialog.paramValue')" prop="paramValue" class="form-item">
           <el-input
-            v-if="form.valueType !== 'json' && form.valueType !== 'array'"
+            v-if="!valueUsesTextarea"
             v-model="form.paramValue"
             :placeholder="$t('paramDialog.paramValuePlaceholder')"
             class="custom-input"
@@ -44,7 +44,7 @@
             type="textarea"
             v-model="form.paramValue"
             :placeholder="$t('paramDialog.paramValuePlaceholder')"
-            :rows="6"
+            :rows="form.valueType === 'json' || form.valueType === 'array' ? 6 : 10"
             class="custom-textarea"
           ></el-input>
         </el-form-item>
@@ -107,6 +107,16 @@ export default {
         ]
       }
     };
+  },
+  computed: {
+    valueUsesTextarea() {
+      const type = this.form && this.form.valueType;
+      if (type === 'json' || type === 'array') {
+        return true;
+      }
+      const value = (this.form && this.form.paramValue) || '';
+      return value.length > 80 || value.indexOf('\n') >= 0;
+    }
   },
   methods: {
     submit() {

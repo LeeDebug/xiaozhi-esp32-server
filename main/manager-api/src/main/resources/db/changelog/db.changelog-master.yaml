@@ -943,3 +943,11 @@ databaseChangeLog:
         - sqlFile:
             encoding: utf8
             path: classpath:db/changelog/202611222300.sql
+
+  - changeSet:
+      id: 202612041500
+      author: yishen
+      changes:
+        - sqlFile:
+            encoding: utf8
+            path: classpath:db/changelog/202612041500.sql

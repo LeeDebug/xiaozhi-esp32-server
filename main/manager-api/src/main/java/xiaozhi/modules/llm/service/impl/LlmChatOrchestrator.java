@@ -22,28 +22,9 @@ import xiaozhi.modules.llm.vo.LlmChatReplyVO;
 @RequiredArgsConstructor
 public class LlmChatOrchestrator {
 
-    private static final String CLASSIFY_PROMPT = """
-            你是数据域分类器。只输出一行 JSON，不要解释，不要使用 Markdown。
-            domains 只能从 chat、waterline、feedline、climate、none 里选，最多两个。
-            与设备数据和历史对话无关的闲聊、写作、解释概念，用 ["none"]。
-            要分析对话内容、聊天记录、用户说过什么，用 chat。
-            水线、缺水、冲洗、水表、加药、饮水、水温，用 waterline。
-            料线、料塔、行车、喂料、耗料，用 feedline。
-            环控、舍内温度、湿度、通风、二氧化碳、氨气，用 climate。水温不要算作环控。
-            device 是用户点名的设备别名或 MAC，没有则为空字符串。
-            hours 是用户明确说的时间跨度（小时）。没说则为 0。
-            格式示例：{"domains":["waterline"],"device":"","hours":0}
-            """;
-
-    private static final String DATA_INSTRUCTION = """
-            下面是本轮已经从数据库查到的数据，不是待用户补充的材料。
-            请直接根据这些数据回答：有记录就列出时间、设备、角色和内容或数值；没有记录就明确说该时间范围内没有数据。
-            禁止回答「无法读取」「无法访问」「没有权限」「请到后台查看」。这些数据就是你已经读到的内容。
-            数据里没有的数字不要编造。不要给出下发控制、改阀、改行车的操作步骤。
-            """;
-
     private final LLMService llmService;
     private final LlmDataReadService dataReadService;
+    private final LlmChatPromptService promptService;
 
     public LlmChatReplyVO reply(List<LlmChatMessageDTO> messages) {
         String question = questionOf(messages);
@@ -54,11 +35,11 @@ public class LlmChatOrchestrator {
             try {
                 read = dataReadService.read(intent);
                 if (StringUtils.isNotBlank(read.digest())) {
-                    dataContext = DATA_INSTRUCTION + "\n" + read.digest();
+                    dataContext = promptService.dataInstruction() + "\n" + read.digest();
                 }
             } catch (Exception e) {
                 log.error("读取对话分析数据失败", e);
-                dataContext = DATA_INSTRUCTION + "\n数据查询失败。请告诉用户暂时无法读取系统数据，不要编造数值。";
+                dataContext = promptService.dataInstruction() + "\n数据查询失败。请告诉用户暂时无法读取系统数据，不要编造数值。";
                 read = new LlmDataReadResult(dataContext, List.of(failedSource()));
             }
         }
@@ -74,7 +55,7 @@ public class LlmChatOrchestrator {
             return LlmChatIntent.none();
         }
         try {
-            String raw = llmService.complete(CLASSIFY_PROMPT, question);
+            String raw = llmService.complete(promptService.classifyPrompt(), question);
             LlmChatIntent parsed = LlmChatIntentParser.parse(raw);
             if (parsed != null) {
                 return parsed;

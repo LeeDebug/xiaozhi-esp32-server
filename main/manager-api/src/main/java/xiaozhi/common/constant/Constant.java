@@ -142,6 +142,31 @@ public interface Constant {
     String WAKEUP_WORDS = "wakeup_words";
 
     /**
+     * AI大模型对话：闲聊时的系统提示词
+     */
+    String LLM_CHAT_SYSTEM_PROMPT = "server.llm_chat_system_prompt";
+
+    /**
+     * AI大模型对话：本轮附带查询结果时的系统提示词
+     */
+    String LLM_CHAT_DATA_SYSTEM_PROMPT = "server.llm_chat_data_system_prompt";
+
+    /**
+     * AI大模型对话：判断要查哪类数据的提示词
+     */
+    String LLM_CHAT_CLASSIFY_PROMPT = "server.llm_chat_classify_prompt";
+
+    /**
+     * AI大模型对话：拼在查询结果前面的作答要求
+     */
+    String LLM_CHAT_DATA_INSTRUCTION = "server.llm_chat_data_instruction";
+
+    /**
+     * AI大模型对话：附在用户消息末尾、查询结果之前的标题
+     */
+    String LLM_CHAT_EVIDENCE_PREFIX = "server.llm_chat_evidence_prefix";
+
+    /**
      * 下发六位验证码时显示的控制面板地址
      */
     String SERVER_FRONTED_URL = "server.fronted_url";

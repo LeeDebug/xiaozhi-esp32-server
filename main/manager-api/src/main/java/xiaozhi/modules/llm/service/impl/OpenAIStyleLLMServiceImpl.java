@@ -51,10 +51,11 @@ public class OpenAIStyleLLMServiceImpl implements LLMService {
         THINKING_DISABLED_DOMAINS.put("volces.com", thinkingDisabled);
     }
 
-    private static final String CHAT_SYSTEM_PROMPT = "你是小智管理后台的对话助手。请使用用户的语言，清晰、准确地回答问题。不要编造你无法确认的系统内部数据，也不要输出密钥、令牌或接口地址。";
-
     @Autowired
     private ModelConfigService modelConfigService;
+
+    @Autowired
+    private LlmChatPromptService llmChatPromptService;
 
     private final RestTemplate restTemplate = new RestTemplate();
 
@@ -523,15 +524,12 @@ public class OpenAIStyleLLMServiceImpl implements LLMService {
             message.put("content", item.get("content"));
             payloadMessages.add(message);
         }
-        String systemPrompt = CHAT_SYSTEM_PROMPT;
+        String systemPrompt = llmChatPromptService.systemPrompt();
         Integer maxTokens = null;
         if (StringUtils.isNotBlank(dataContext)) {
             // 数据放在最后一条用户消息里。只放系统提示时，模型会把它当成不能复述的内部信息。
-            systemPrompt = "你是小智管理后台的对话助手。用户最后一条消息末尾附有本轮查询结果。"
-                    + "必须直接依据这些数据回答，并写出关键记录或数值。"
-                    + "禁止声称无法读取、无法访问或没有权限。如果之前的回复说过无法读取，以本轮查询结果为准。"
-                    + "数据中没有的内容要明确说明没有。不要输出密钥。";
-            appendEvidence(payloadMessages, dataContext);
+            systemPrompt = llmChatPromptService.dataSystemPrompt();
+            appendEvidence(payloadMessages, dataContext, llmChatPromptService.evidencePrefix());
             maxTokens = 2500;
         }
         ModelCall call = callDefaultModel(systemPrompt, payloadMessages, null, maxTokens);
@@ -551,14 +549,14 @@ public class OpenAIStyleLLMServiceImpl implements LLMService {
         return callDefaultModel(systemPrompt, List.of(message), 0.0, 300).content();
     }
 
-    private static void appendEvidence(List<Map<String, Object>> payloadMessages, String dataContext) {
+    private static void appendEvidence(List<Map<String, Object>> payloadMessages, String dataContext, String prefix) {
+        String title = StringUtils.defaultIfBlank(prefix, LlmChatPromptService.FALLBACK_EVIDENCE_PREFIX);
         for (int i = payloadMessages.size() - 1; i >= 0; i--) {
             Map<String, Object> message = payloadMessages.get(i);
             if (!"user".equals(message.get("role"))) {
                 continue;
             }
-            message.put("content", message.get("content")
-                    + "\n\n【本轮已查询到的数据，请据此回答】\n" + dataContext);
+            message.put("content", message.get("content") + "\n\n" + title + "\n" + dataContext);
             return;
         }
     }
