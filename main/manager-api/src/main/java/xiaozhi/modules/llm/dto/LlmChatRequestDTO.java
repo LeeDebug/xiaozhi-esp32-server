@@ -17,4 +17,8 @@ public class LlmChatRequestDTO {
     @Size(max = 40, message = "对话轮次过多，请清空后重试")
     @Schema(description = "多轮消息，最后一条必须是用户消息")
     private List<LlmChatMessageDTO> messages;
+
+    @Size(max = 32, message = "对话不存在")
+    @Schema(description = "要继续的对话。为空时新建一条")
+    private String conversationId;
 }

@@ -23,4 +23,10 @@ public class LlmChatReplyVO {
 
     @Schema(description = "回答前自动读取的数据来源，普通闲聊为空")
     private List<LlmChatSourceVO> sources;
+
+    @Schema(description = "本条回复所属对话")
+    private String conversationId;
+
+    @Schema(description = "对话标题。仅首轮问答后会新生成，之后沿用已保存的标题")
+    private String title;
 }

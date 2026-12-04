@@ -5,6 +5,47 @@
       <div class="content-panel">
         <div class="content-area">
           <div class="chat-shell">
+            <aside class="conversation-pane">
+              <div class="list-head">
+                <span class="list-title">{{ $t('aiChat.conversations') }}</span>
+                <el-button
+                  size="mini"
+                  class="new-chat-btn"
+                  icon="el-icon-plus"
+                  :disabled="sending || creating || listLoading"
+                  @click="createConversation"
+                >{{ $t('aiChat.newConversation') }}</el-button>
+              </div>
+              <div class="session-list">
+                <div
+                  v-for="item in conversations"
+                  :key="item.id"
+                  class="session-item"
+                  :class="{ active: item.id === currentId }"
+                  @click="selectConversation(item)"
+                >
+                  <div class="list-avatar" :style="{ background: avatarColor(item.id) }">
+                    {{ avatarText(item) }}
+                  </div>
+                  <div class="session-info">
+                    <div class="session-time">{{ item.title || $t('aiChat.untitled') }}</div>
+                    <div class="session-sub">{{ item.updatedAtText }}</div>
+                    <div class="message-count">{{ item.messageCount || 0 }}</div>
+                  </div>
+                  <button
+                    type="button"
+                    class="delete-chat"
+                    :title="$t('aiChat.deleteConfirm')"
+                    @click.stop="removeConversation(item)"
+                  >
+                    <i class="el-icon-delete"></i>
+                  </button>
+                </div>
+                <div v-if="listLoading" class="list-hint">{{ $t('chatHistory.loading') }}</div>
+                <div v-else-if="conversations.length === 0" class="list-hint">{{ $t('aiChat.noConversations') }}</div>
+              </div>
+            </aside>
+            <div class="chat-main">
             <div class="chat-top">
               <div class="title-block">
                 <h2 class="page-title">{{ $t('header.llmChat') }}</h2>
@@ -30,7 +71,10 @@
             />
 
             <div ref="thread" class="thread">
-              <div v-if="messages.length === 0 && !sending" class="empty">
+              <div v-if="detailLoading" class="empty">
+                <p>{{ $t('chatHistory.loading') }}</p>
+              </div>
+              <div v-else-if="messages.length === 0 && !sending" class="empty">
                 <div class="empty-mark">AI</div>
                 <h3>{{ $t('aiChat.emptyTitle') }}</h3>
                 <p>{{ $t('aiChat.emptyDesc') }}</p>
@@ -48,7 +92,7 @@
 
               <div
                 v-for="(item, index) in messages"
-                :key="index"
+                :key="item.id || index"
                 class="row"
                 :class="item.role"
               >
@@ -83,7 +127,7 @@
                 resize="none"
                 :autosize="{ minRows: 2, maxRows: 6 }"
                 :placeholder="$t('aiChat.placeholder')"
-                :disabled="sending || !model.available"
+                :disabled="sending || detailLoading || !model.available || !currentId"
                 @keydown.enter.native="onEnter"
               />
               <el-button
@@ -93,6 +137,7 @@
                 :disabled="!canSend"
                 @click="send"
               >{{ $t('aiChat.send') }}</el-button>
+            </div>
             </div>
           </div>
         </div>
@@ -118,7 +163,13 @@
 import HeaderBar from '@/components/HeaderBar.vue'
 import llmChat from '@/apis/module/llmChat.js'
 
-const STORAGE_KEY = 'xz-llm-chat'
+const AVATAR_COLORS = ['#eb6800', '#d97706', '#0f766e', '#2563eb', '#7c3aed']
+
+function formatNow() {
+  const date = new Date()
+  const pad = (value) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
 
 export default {
   name: 'LlmChat',
@@ -127,8 +178,13 @@ export default {
     return {
       draft: '',
       sending: false,
+      creating: false,
+      listLoading: false,
+      detailLoading: false,
       modelLoaded: false,
       model: { available: false, modelName: '', apiModel: '' },
+      conversations: [],
+      currentId: '',
       messages: [],
       evidenceVisible: false,
       evidenceSources: [],
@@ -149,11 +205,12 @@ export default {
       return name || api || this.$t('aiChat.modelUnknown')
     },
     canSend() {
-      return this.model.available && !this.sending && this.draft.trim().length > 0
+      return this.model.available && !this.sending && !this.detailLoading
+        && !!this.currentId && this.draft.trim().length > 0
     },
   },
   created() {
-    this.restore()
+    this.loadConversations()
     this.loadModel()
   },
   methods: {
@@ -168,22 +225,108 @@ export default {
         }
       })
     },
-    restore() {
-      try {
-        const raw = sessionStorage.getItem(STORAGE_KEY)
-        const list = raw ? JSON.parse(raw) : []
-        if (Array.isArray(list)) {
-          this.messages = list.filter((item) =>
-            item && (item.role === 'user' || item.role === 'assistant') && item.content
-          )
+    loadConversations() {
+      this.listLoading = true
+      llmChat.list((res) => {
+        this.listLoading = false
+        const body = res && res.data
+        if (!(body && body.code === 0 && Array.isArray(body.data))) {
+          this.$message.error((body && body.msg) || this.$t('aiChat.loadFail'))
+          return
         }
-      } catch (e) {
-        this.messages = []
-      }
-      this.scrollToBottom()
+        this.conversations = body.data
+        if (body.data.length === 0) {
+          this.createConversation()
+          return
+        }
+        const current = body.data.find((item) => item.id === this.currentId) || body.data[0]
+        this.selectConversation(current, true)
+      })
     },
-    persist() {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(this.messages))
+    createConversation() {
+      if (this.sending || this.creating || this.listLoading) return
+      this.creating = true
+      llmChat.create((res) => {
+        this.creating = false
+        const body = res && res.data
+        if (!(body && body.code === 0 && body.data && body.data.id)) {
+          this.$message.error((body && body.msg) || this.$t('aiChat.loadFail'))
+          return
+        }
+        const row = Object.assign({ messageCount: 0, title: '' }, body.data)
+        this.conversations.unshift(row)
+        this.currentId = row.id
+        this.messages = []
+        this.draft = ''
+        this.detailLoading = false
+      })
+    },
+    selectConversation(item, force) {
+      if (!item || this.sending) return
+      if (!force && item.id === this.currentId) return
+      const requested = item.id
+      this.currentId = requested
+      this.messages = []
+      this.detailLoading = true
+      llmChat.detail(requested, (res) => {
+        if (this.currentId !== requested) return
+        this.detailLoading = false
+        const body = res && res.data
+        if (!(body && body.code === 0 && body.data)) {
+          this.$message.error((body && body.msg) || this.$t('aiChat.loadFail'))
+          return
+        }
+        const list = Array.isArray(body.data.messages) ? body.data.messages : []
+        this.messages = list.filter((message) =>
+          message && (message.role === 'user' || message.role === 'assistant') && message.content
+        )
+        this.scrollToBottom()
+      })
+    },
+    removeConversation(item) {
+      if (!item || this.sending) return
+      this.$confirm(this.$t('aiChat.deleteConfirm'), this.$t('aiChat.floatTitle'), {
+        confirmButtonText: this.$t('common.confirm'),
+        cancelButtonText: this.$t('common.cancel'),
+        type: 'warning',
+      }).then(() => {
+        llmChat.remove(item.id, (res) => {
+          const body = res && res.data
+          if (!(body && body.code === 0)) {
+            this.$message.error((body && body.msg) || this.$t('aiChat.deleteFail'))
+            return
+          }
+          this.conversations = this.conversations.filter((row) => row.id !== item.id)
+          if (this.currentId !== item.id) return
+          this.messages = []
+          this.currentId = ''
+          if (this.conversations.length > 0) {
+            this.selectConversation(this.conversations[0], true)
+          } else {
+            this.createConversation()
+          }
+        })
+      }).catch(() => {})
+    },
+    touchConversation(id, extra) {
+      const index = this.conversations.findIndex((item) => item.id === id)
+      const previous = index >= 0 ? this.conversations[index] : { id, title: '', messageCount: 0 }
+      const row = Object.assign({}, previous, extra || {}, {
+        id,
+        messageCount: (previous.messageCount || 0) + 2,
+        updatedAtText: formatNow(),
+      })
+      if (index >= 0) this.conversations.splice(index, 1)
+      this.conversations.unshift(row)
+    },
+    avatarColor(id) {
+      const numbers = String(id || '').match(/\d+/g)
+      const sum = numbers ? numbers.reduce((total, num) => total + parseInt(num, 10), 0) : 0
+      return AVATAR_COLORS[sum % AVATAR_COLORS.length]
+    },
+    avatarText(item) {
+      const title = (item && item.title) || this.$t('aiChat.untitled')
+      return String(title).trim().slice(0, 1) || '新'
     },
     scrollToBottom() {
       this.$nextTick(() => {
@@ -201,25 +344,30 @@ export default {
       this.send()
     },
     ask(text) {
-      if (this.sending || !this.model.available) return
+      if (this.sending || this.detailLoading || !this.model.available || !this.currentId) return
       this.draft = text
       this.send()
     },
     send() {
       const text = (this.draft || '').trim()
-      if (!text || this.sending) return
+      if (!text || this.sending || this.detailLoading) return
       if (!this.model.available) {
         this.$message.warning(this.$t('aiChat.modelUnavailable'))
         return
       }
+      if (!this.currentId) {
+        this.$message.error(this.$t('aiChat.loadFail'))
+        return
+      }
       const history = this.messages.concat([{ role: 'user', content: text }])
-      this.messages.push({ role: 'user', content: text })
+      const conversationId = this.currentId
+      this.messages.push({ role: 'user', content: text, id: 'local-' + Date.now() })
       this.draft = ''
       this.sending = true
-      this.persist()
       this.scrollToBottom()
 
       llmChat.completions({
+        conversationId,
         messages: history.map((item) => ({ role: item.role, content: item.content })),
       }, (res) => {
         this.sending = false
@@ -232,25 +380,41 @@ export default {
           })
           if (body.data.modelName) this.model.modelName = body.data.modelName
           if (body.data.apiModel) this.model.apiModel = body.data.apiModel
-          this.persist()
+          const savedId = body.data.conversationId || conversationId
+          if (this.currentId === conversationId) this.currentId = savedId
+          this.touchConversation(savedId, body.data.title ? { title: body.data.title } : null)
         } else {
           this.messages.pop()
           this.draft = text
-          this.persist()
           this.$message.error((body && body.msg) || this.$t('aiChat.sendFail'))
         }
         this.scrollToBottom()
       })
     },
     clearChat() {
+      if (!this.currentId || this.sending) return
+      const conversationId = this.currentId
       this.$confirm(this.$t('aiChat.clearConfirm'), this.$t('aiChat.floatTitle'), {
         confirmButtonText: this.$t('common.confirm'),
         cancelButtonText: this.$t('common.cancel'),
         type: 'warning',
       }).then(() => {
-        this.messages = []
-        this.draft = ''
-        sessionStorage.removeItem(STORAGE_KEY)
+        llmChat.clear(conversationId, (res) => {
+          const body = res && res.data
+          if (!(body && body.code === 0)) {
+            this.$message.error((body && body.msg) || this.$t('aiChat.sendFail'))
+            return
+          }
+          const row = this.conversations.find((item) => item.id === conversationId)
+          if (row) {
+            row.title = ''
+            row.messageCount = 0
+            row.updatedAtText = formatNow()
+          }
+          if (this.currentId !== conversationId) return
+          this.messages = []
+          this.draft = ''
+        })
       }).catch(() => {})
     },
   },
@@ -259,7 +423,7 @@ export default {
 
 <style lang="scss" scoped>
 .welcome {
-  min-width: 900px;
+  min-width: 1080px;
   min-height: 506px;
   height: 100vh;
   display: flex;
@@ -292,6 +456,166 @@ export default {
 }
 
 .chat-shell {
+  flex-direction: row;
+  padding: 0;
+}
+
+.conversation-pane {
+  width: 270px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid #eee;
+  background: #fafafa;
+}
+
+.list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 12px 8px;
+}
+
+.list-title {
+  font-size: 15px;
+  font-weight: 650;
+  color: #1f2937;
+}
+
+.new-chat-btn {
+  color: var(--sys-primary, #eb6800);
+  border-color: var(--sys-primary-border, #f9d5b8);
+  background: #fff;
+}
+
+.session-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 10px 12px;
+}
+
+.session-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 10px;
+  cursor: pointer;
+  border-radius: 8px;
+  margin-bottom: 8px;
+}
+
+.session-item:hover {
+  background: #f3f4f6;
+}
+
+.session-item.active {
+  background: var(--sys-primary-bg-soft, #fdf0e6);
+}
+
+.list-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  margin-right: 10px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.session-info {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  padding-right: 28px;
+  text-align: left;
+}
+
+.session-time {
+  font-size: 14px;
+  color: #272727;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-sub {
+  font-size: 11px;
+  color: #98a4b3;
+  margin-top: 4px;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-count {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 20px;
+  background: #b4b4b4;
+  color: #fff;
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.delete-chat {
+  display: none;
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #9ca3af;
+  cursor: pointer;
+}
+
+.session-item:hover .delete-chat {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.session-item:hover .message-count {
+  display: none;
+}
+
+.delete-chat:hover {
+  color: #b91c1c;
+  background: #fee2e2;
+}
+
+.list-hint {
+  padding: 16px 8px;
+  color: #9ca3af;
+  font-size: 12px;
+  text-align: center;
+}
+
+.chat-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   padding: 18px 22px 16px;
 }
 
