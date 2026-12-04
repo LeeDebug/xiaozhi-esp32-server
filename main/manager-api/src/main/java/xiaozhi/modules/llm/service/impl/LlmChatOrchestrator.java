@@ -54,17 +54,19 @@ public class LlmChatOrchestrator {
         if (StringUtils.isBlank(question)) {
             return LlmChatIntent.none();
         }
+        LlmChatIntent keywords = LlmChatIntentParser.fromKeywords(question);
         try {
             String raw = llmService.complete(promptService.classifyPrompt(), question);
             LlmChatIntent parsed = LlmChatIntentParser.parse(raw);
             if (parsed != null) {
-                return parsed;
+                // 模型合法 JSON（含 none）与关键词取并集，避免误判成 none/chat 时丢掉产蛋、账号等域
+                return LlmChatIntentParser.merge(parsed, keywords, question);
             }
             log.info("数据域分类结果不是 JSON，改用关键词");
         } catch (Exception e) {
             log.warn("数据域分类失败，改用关键词: {}", e.getMessage());
         }
-        return LlmChatIntentParser.fromKeywords(question);
+        return LlmChatIntentParser.merge(null, keywords, question);
     }
 
     public static String questionOf(List<LlmChatMessageDTO> messages) {

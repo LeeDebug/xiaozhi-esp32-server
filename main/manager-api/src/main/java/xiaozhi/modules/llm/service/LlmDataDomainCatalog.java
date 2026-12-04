@@ -4,12 +4,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 对话取数用的数据域。水线和料线按字段目录分组挑选；
- * 报警通讯是混合分组，只挂明确属于该类的指标。环控当前没有上报字段。
+ * 对话取数用的数据域。水线、料线、产蛋按字段目录挑选；
+ * 比值域只取水料比与蛋料比计算所需字段。环控当前没有上报字段。
  */
 public final class LlmDataDomainCatalog {
 
     public static final String CHAT = "chat";
+    public static final String ACCOUNT = "account";
+    public static final String EGG = "egg";
+    public static final String RATIO = "ratio";
     public static final String WATERLINE = "waterline";
     public static final String FEEDLINE = "feedline";
     public static final String CLIMATE = "climate";
@@ -21,6 +24,8 @@ public final class LlmDataDomainCatalog {
 
     private static final List<String> WATER_KEYS = buildWaterKeys();
     private static final List<String> FEED_KEYS = buildFeedKeys();
+    private static final List<String> EGG_KEYS = buildEggKeys();
+    private static final List<String> RATIO_KEYS = buildRatioKeys();
 
     private LlmDataDomainCatalog() {
     }
@@ -32,12 +37,21 @@ public final class LlmDataDomainCatalog {
         if (FEEDLINE.equals(domain)) {
             return FEED_KEYS;
         }
+        if (EGG.equals(domain)) {
+            return EGG_KEYS;
+        }
+        if (RATIO.equals(domain)) {
+            return RATIO_KEYS;
+        }
         return List.of();
     }
 
     public static String label(String domain) {
         return switch (domain) {
             case CHAT -> "对话记录";
+            case ACCOUNT -> "账号数据";
+            case EGG -> "产蛋";
+            case RATIO -> "比值";
             case WATERLINE -> "水线";
             case FEEDLINE -> "料线";
             case CLIMATE -> "环控";
@@ -114,5 +128,21 @@ public final class LlmDataDomainCatalog {
         keys.add("mb-mcp_feedLineCraneControlOfflineAlarm");
         keys.add("mb-mcp_derailmentDetectionOfflineAlarm");
         return List.copyOf(keys);
+    }
+
+    private static List<String> buildEggKeys() {
+        List<String> keys = new ArrayList<>();
+        keys.add("mb-mcp_eggCountTotal");
+        for (int i = 1; i <= 14; i++) {
+            keys.add("mb-mcp_eggCount" + i);
+        }
+        return List.copyOf(keys);
+    }
+
+    private static List<String> buildRatioKeys() {
+        return List.of(
+                "mb-mcp_waterFeedRatio",
+                "mb-mcp_eggCountTotal",
+                "mb-mcp_chickenFeedConsumption");
     }
 }

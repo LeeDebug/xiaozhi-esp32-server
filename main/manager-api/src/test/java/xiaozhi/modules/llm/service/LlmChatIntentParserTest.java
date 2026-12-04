@@ -50,6 +50,78 @@ class LlmChatIntentParserTest {
     }
 
     @Test
+    void keywordsRecognizeEggRatioAndAccount() {
+        LlmChatIntent egg = LlmChatIntentParser.fromKeywords("上周产蛋量多少");
+        assertTrue(egg.domains().contains(LlmDataDomainCatalog.EGG));
+        assertEquals(168, egg.hours());
+
+        LlmChatIntent waterFeed = LlmChatIntentParser.fromKeywords("水料比多少");
+        assertEquals(LlmDataDomainCatalog.RATIO, waterFeed.domains().get(0));
+
+        LlmChatIntent eggFeed = LlmChatIntentParser.fromKeywords("蛋料比怎么样");
+        assertEquals(1, eggFeed.domains().size());
+        assertEquals(LlmDataDomainCatalog.RATIO, eggFeed.domains().get(0));
+
+        LlmChatIntent devices = LlmChatIntentParser.fromKeywords("目前有几台设备");
+        assertTrue(devices.domains().contains(LlmDataDomainCatalog.ACCOUNT));
+
+        LlmChatIntent prompt = LlmChatIntentParser.fromKeywords("目前智能体的提示词是什么");
+        assertTrue(prompt.domains().contains(LlmDataDomainCatalog.ACCOUNT));
+    }
+
+    @Test
+    void mergeRecoversDomainsWhenModelReturnsNone() {
+        LlmChatIntent model = LlmChatIntentParser.parse(
+                "{\"domains\":[\"none\"],\"device\":\"\",\"hours\":0}");
+        LlmChatIntent keywords = LlmChatIntentParser.fromKeywords("水料比多少");
+
+        LlmChatIntent merged = LlmChatIntentParser.merge(model, keywords, "水料比多少");
+        assertEquals(1, merged.domains().size());
+        assertEquals(LlmDataDomainCatalog.RATIO, merged.domains().get(0));
+    }
+
+    @Test
+    void mergeKeepsAccountWhenModelMisclassifiesAsChat() {
+        LlmChatIntent model = LlmChatIntentParser.parse(
+                "{\"domains\":[\"chat\"],\"device\":\"\",\"hours\":0}");
+        LlmChatIntent keywords = LlmChatIntentParser.fromKeywords("目前有几台设备");
+
+        LlmChatIntent merged = LlmChatIntentParser.merge(model, keywords, "目前有几台设备");
+        assertTrue(merged.domains().contains(LlmDataDomainCatalog.ACCOUNT));
+        assertTrue(merged.domains().contains(LlmDataDomainCatalog.CHAT));
+    }
+
+    @Test
+    void mergeFillsHoursFromQuestionWhenModelHoursIsZero() {
+        LlmChatIntent model = LlmChatIntentParser.parse(
+                "{\"domains\":[\"egg\"],\"device\":\"\",\"hours\":0}");
+        LlmChatIntent keywords = LlmChatIntentParser.fromKeywords("上周产蛋量多少");
+
+        LlmChatIntent merged = LlmChatIntentParser.merge(model, keywords, "上周产蛋量多少");
+        assertTrue(merged.domains().contains(LlmDataDomainCatalog.EGG));
+        assertEquals(168, merged.hours());
+    }
+
+    @Test
+    void hoursFromTextRecognizesCommonPhrases() {
+        assertEquals(168, LlmChatIntentParser.hoursFromText("看看上周的数据"));
+        assertEquals(24, LlmChatIntentParser.hoursFromText("昨天产蛋怎么样"));
+        assertEquals(24, LlmChatIntentParser.hoursFromText("今天水线如何"));
+        assertEquals(LlmDataDomainCatalog.MAX_HOURS, LlmChatIntentParser.hoursFromText("本月耗料"));
+        assertEquals(0, LlmChatIntentParser.hoursFromText("随便问问"));
+    }
+
+    @Test
+    void eggDomainExposesEggCountKeys() {
+        assertTrue(LlmDataDomainCatalog.metricKeys(LlmDataDomainCatalog.EGG)
+                .contains("mb-mcp_eggCountTotal"));
+        assertTrue(LlmDataDomainCatalog.metricKeys(LlmDataDomainCatalog.RATIO)
+                .contains("mb-mcp_waterFeedRatio"));
+        assertEquals("环控", LlmDataDomainCatalog.label(LlmDataDomainCatalog.CLIMATE));
+        assertEquals("账号数据", LlmDataDomainCatalog.label(LlmDataDomainCatalog.ACCOUNT));
+    }
+
+    @Test
     void shortFollowUpKeepsPreviousQuestion() {
         LlmChatMessageDTO first = new LlmChatMessageDTO();
         first.setRole("user");

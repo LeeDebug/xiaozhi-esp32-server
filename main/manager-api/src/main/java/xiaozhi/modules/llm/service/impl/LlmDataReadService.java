@@ -16,11 +16,15 @@ import org.springframework.stereotype.Service;
 
 import lombok.RequiredArgsConstructor;
 import xiaozhi.common.page.PageData;
+import xiaozhi.modules.agent.dto.AgentDTO;
 import xiaozhi.modules.agent.dto.ChatRecordQueryDTO;
 import xiaozhi.modules.agent.service.AgentChatHistoryService;
+import xiaozhi.modules.agent.service.AgentService;
 import xiaozhi.modules.agent.service.ChatWakeupWordFilter;
 import xiaozhi.modules.agent.vo.ChatRecordVO;
 import xiaozhi.modules.dataanalysis.dao.DataReportRecordDao;
+import xiaozhi.modules.device.service.DeviceService;
+import xiaozhi.modules.device.vo.UserShowDeviceListVO;
 import xiaozhi.modules.llm.service.LlmChatIntent;
 import xiaozhi.modules.llm.service.LlmDataDomainCatalog;
 import xiaozhi.modules.llm.service.LlmDataReadResult;
@@ -39,9 +43,13 @@ public class LlmDataReadService {
             .withZone(ZoneId.of("Asia/Shanghai"));
     private static final int DIGEST_BUDGET = 5500;
     private static final int CHAT_EACH_SIDE = 40;
+    private static final int PROMPT_SNIPPET = 200;
+    private static final int ACCOUNT_LIST_LIMIT = 30;
 
     private final DataReportRecordDao dataReportRecordDao;
     private final AgentChatHistoryService agentChatHistoryService;
+    private final AgentService agentService;
+    private final DeviceService deviceService;
     private final ChatWakeupWordFilter chatWakeupWordFilter;
     private final UserDataScopeService userDataScopeService;
 
@@ -55,11 +63,199 @@ public class LlmDataReadService {
                 appendChat(digest, sources, pick, hours);
             } else if (LlmDataDomainCatalog.CLIMATE.equals(domain)) {
                 appendClimate(digest, sources);
+            } else if (LlmDataDomainCatalog.ACCOUNT.equals(domain)) {
+                appendAccount(digest, sources);
+            } else if (LlmDataDomainCatalog.RATIO.equals(domain)) {
+                appendRatio(digest, sources, pick, hours);
+            } else if (LlmDataDomainCatalog.EGG.equals(domain)) {
+                appendEgg(digest, sources, pick, hours);
             } else {
                 appendMetrics(digest, sources, domain, pick, hours);
             }
         }
         return new LlmDataReadResult(digest.toString().trim(), sources);
+    }
+
+    private void appendEgg(StringBuilder digest, List<LlmChatSourceVO> sources, DevicePick pick, int hours) {
+        int start = digest.length();
+        int sourceBefore = sources.size();
+        digest.append("【产蛋】用户说的「产单量」按产蛋计数理解，系统没有单独的订单量表。\n");
+        appendMetrics(digest, sources, LlmDataDomainCatalog.EGG, pick, hours);
+        // appendMetrics 已写入来源；把开头说明并入同一条 evidence
+        if (sources.size() > sourceBefore) {
+            sources.get(sources.size() - 1).setEvidence(digest.substring(start).trim());
+        }
+    }
+
+    private void appendRatio(StringBuilder digest, List<LlmChatSourceVO> sources, DevicePick pick, int hours) {
+        int start = digest.length();
+        String label = LlmDataDomainCatalog.label(LlmDataDomainCatalog.RATIO);
+        if (pick.unmatched()) {
+            digest.append("【").append(label).append("】没有找到名为「").append(pick.hint()).append("」的可见设备。\n");
+            sources.add(source(LlmDataDomainCatalog.RATIO, "未找到设备", digest, start));
+            return;
+        }
+        List<String> keys = LlmDataDomainCatalog.metricKeys(LlmDataDomainCatalog.RATIO);
+        Date since = new Date(System.currentTimeMillis() - hours * 3600_000L);
+        Long userId = userDataScopeService.currentUserId();
+        boolean viewAll = userDataScopeService.canViewAllUserData();
+        String keysCsv = String.join(",", keys);
+        String idCsv = pick.idCsv();
+        int restricted = pick.restricted() ? 1 : 0;
+        List<Map<String, Object>> rows = dataReportRecordDao.selectLatestMetricSnapshots(
+                since, keysCsv, restricted, idCsv, userId, viewAll);
+
+        Map<String, List<Map<String, Object>>> byDevice = new LinkedHashMap<>();
+        if (rows != null) {
+            for (Map<String, Object> row : rows) {
+                String deviceKey = deviceKey(row);
+                byDevice.computeIfAbsent(deviceKey, key -> new ArrayList<>()).add(row);
+                if (byDevice.size() > LlmDataDomainCatalog.MAX_DEVICES) {
+                    byDevice.remove(deviceKey);
+                    break;
+                }
+            }
+        }
+        digest.append("【").append(label).append("】近").append(hours).append("小时，每个指标只保留最新一条。");
+        digest.append(pick.note());
+        digest.append("系统没有「蛋料比」上报字段；可用鸡蛋累计与鸡只耗料计算近似值，未做单位换算。\n");
+        if (byDevice.isEmpty()) {
+            digest.append("该时间窗内没有水料比或蛋料比相关上报。不要编造数值。\n");
+            sources.add(source(LlmDataDomainCatalog.RATIO, "近" + hours + "小时 · 无数据", digest, start));
+            return;
+        }
+        for (Map.Entry<String, List<Map<String, Object>>> entry : byDevice.entrySet()) {
+            digest.append("设备 ").append(displayName(entry.getKey(), pick)).append("：\n");
+            BigDecimal eggTotal = null;
+            BigDecimal feed = null;
+            boolean hasWaterFeed = false;
+            for (Map<String, Object> row : entry.getValue()) {
+                String key = str(row.get("metricKey"));
+                String valueText = number(row.get("value"));
+                if ("mb-mcp_waterFeedRatio".equals(key)) {
+                    hasWaterFeed = true;
+                    digest.append("- 水料比=").append(valueText)
+                            .append(" | ").append(statusText(row.get("status")))
+                            .append(" | ").append(formatTime(row.get("reportTime"))).append('\n');
+                } else if ("mb-mcp_eggCountTotal".equals(key)) {
+                    eggTotal = toDecimal(row.get("value"));
+                    digest.append("- 鸡蛋累计=").append(valueText)
+                            .append(" | ").append(formatTime(row.get("reportTime"))).append('\n');
+                } else if ("mb-mcp_chickenFeedConsumption".equals(key)) {
+                    feed = toDecimal(row.get("value"));
+                    digest.append("- 鸡只耗料=").append(valueText)
+                            .append(" | ").append(formatTime(row.get("reportTime"))).append('\n');
+                }
+            }
+            if (!hasWaterFeed) {
+                digest.append("- 水料比：该设备本时间窗内没有上报。\n");
+            }
+            if (eggTotal != null && feed != null && feed.compareTo(BigDecimal.ZERO) != 0) {
+                BigDecimal computed = eggTotal.divide(feed, 4, java.math.RoundingMode.HALF_UP);
+                digest.append("- 蛋料比（计算值，鸡蛋累计÷鸡只耗料，未做单位换算）=")
+                        .append(computed.stripTrailingZeros().toPlainString()).append('\n');
+            } else {
+                digest.append("- 蛋料比：缺少鸡蛋累计或鸡只耗料，无法计算。\n");
+            }
+            if (digest.length() > DIGEST_BUDGET) {
+                digest.append("（比值摘录已达到长度上限）\n");
+                break;
+            }
+        }
+        sources.add(source(LlmDataDomainCatalog.RATIO, "近" + hours + "小时 · " + byDevice.size() + "台设备", digest, start));
+    }
+
+    private void appendAccount(StringBuilder digest, List<LlmChatSourceVO> sources) {
+        int start = digest.length();
+        Long userId = userDataScopeService.currentUserId();
+        List<UserShowDeviceListVO> devices = deviceService.getVisibleDeviceList(userId);
+        if (devices == null) {
+            devices = List.of();
+        }
+        List<AgentDTO> agents = agentService.getUserAgents(userId, null, null);
+        if (agents == null) {
+            agents = List.of();
+        }
+
+        digest.append("【账号数据】范围为当前登录用户可见的设备和智能体（与设备列表、智能体列表同一套权限）。\n");
+        digest.append("可见设备共 ").append(devices.size()).append(" 台");
+        if (devices.isEmpty()) {
+            digest.append("。\n");
+        } else {
+            digest.append("，前 ").append(Math.min(ACCOUNT_LIST_LIMIT, devices.size())).append(" 台：\n");
+            int shown = 0;
+            for (UserShowDeviceListVO device : devices) {
+                String name = StringUtils.defaultIfBlank(device.getAlias(), device.getMacAddress());
+                digest.append("- ").append(StringUtils.defaultIfBlank(name, device.getId()));
+                if (StringUtils.isNotBlank(device.getMacAddress())
+                        && !StringUtils.equals(name, device.getMacAddress())) {
+                    digest.append(" | MAC ").append(device.getMacAddress());
+                }
+                if (Boolean.FALSE.equals(device.getIsOwn()) && StringUtils.isNotBlank(device.getOwnerUsername())) {
+                    digest.append(" | 归属 ").append(device.getOwnerUsername());
+                }
+                digest.append('\n');
+                shown++;
+                if (shown >= ACCOUNT_LIST_LIMIT || digest.length() > DIGEST_BUDGET) {
+                    if (devices.size() > shown) {
+                        digest.append("（其余 ").append(devices.size() - shown).append(" 台已省略）\n");
+                    }
+                    break;
+                }
+            }
+        }
+
+        digest.append("可见智能体共 ").append(agents.size()).append(" 个");
+        if (agents.isEmpty()) {
+            digest.append("。\n");
+        } else {
+            digest.append("：\n");
+            for (AgentDTO agent : agents) {
+                digest.append("- ").append(StringUtils.defaultIfBlank(agent.getAgentName(), agent.getId()));
+                if (agent.getDeviceCount() != null) {
+                    digest.append(" | 绑定设备 ").append(agent.getDeviceCount()).append(" 台");
+                }
+                if (Boolean.FALSE.equals(agent.getIsOwn()) && StringUtils.isNotBlank(agent.getOwnerUsername())) {
+                    digest.append(" | 归属 ").append(agent.getOwnerUsername());
+                }
+                digest.append('\n');
+                String prompt = StringUtils.trimToEmpty(agent.getSystemPrompt());
+                if (StringUtils.isBlank(prompt)) {
+                    digest.append("  提示词：（空）\n");
+                } else if (prompt.length() > PROMPT_SNIPPET) {
+                    digest.append("  提示词：").append(prompt, 0, PROMPT_SNIPPET).append("…\n");
+                } else {
+                    digest.append("  提示词：").append(prompt).append('\n');
+                }
+                if (digest.length() > DIGEST_BUDGET) {
+                    digest.append("（账号摘录已达到长度上限）\n");
+                    break;
+                }
+            }
+        }
+        sources.add(source(LlmDataDomainCatalog.ACCOUNT,
+                devices.size() + "台设备 · " + agents.size() + "个智能体", digest, start));
+    }
+
+    private static BigDecimal toDecimal(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof BigDecimal decimal) {
+            return decimal;
+        }
+        if (value instanceof Number number) {
+            return BigDecimal.valueOf(number.doubleValue());
+        }
+        try {
+            String text = String.valueOf(value).trim();
+            if (text.isEmpty()) {
+                return null;
+            }
+            return new BigDecimal(text);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private void appendClimate(StringBuilder digest, List<LlmChatSourceVO> sources) {

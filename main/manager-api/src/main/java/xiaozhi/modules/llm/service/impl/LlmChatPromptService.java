@@ -24,15 +24,18 @@ public class LlmChatPromptService {
 
     static final String FALLBACK_CLASSIFY = """
             你是数据域分类器。只输出一行 JSON，不要解释，不要使用 Markdown。
-            domains 只能从 chat、waterline、feedline、climate、none 里选，最多两个。
+            domains 只能从 chat、account、egg、ratio、waterline、feedline、climate、none 里选，最多两个。
             与设备数据和历史对话无关的闲聊、写作、解释概念，用 ["none"]。
             要分析对话内容、聊天记录、用户说过什么，用 chat。
+            几台设备、设备数量、设备清单、几个智能体、智能体数量、提示词，用 account。
+            产蛋、产单、鸡蛋、蛋数，用 egg。
+            水料比、蛋料比，用 ratio。
             水线、缺水、冲洗、水表、加药、饮水、水温，用 waterline。
             料线、料塔、行车、喂料、耗料，用 feedline。
             环控、舍内温度、湿度、通风、二氧化碳、氨气，用 climate。水温不要算作环控。
             device 是用户点名的设备别名或 MAC，没有则为空字符串。
-            hours 是用户明确说的时间跨度（小时）。没说则为 0。
-            格式示例：{"domains":["waterline"],"device":"","hours":0}
+            hours 是用户明确说的时间跨度（小时）。上周或近7天用 168，昨天或今天用 24，本月用 720，没说则为 0。
+            格式示例：{"domains":["egg"],"device":"","hours":168}
             """;
 
     static final String FALLBACK_DATA_INSTRUCTION = """
