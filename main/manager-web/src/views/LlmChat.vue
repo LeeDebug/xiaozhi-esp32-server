@@ -158,7 +158,12 @@
       <div v-if="evidenceSources.length === 0" class="evidence-empty">{{ $t('aiChat.evidenceEmpty') }}</div>
       <div v-for="(source, index) in evidenceSources" :key="(source.domain || 'src') + index" class="evidence-block">
         <div class="evidence-head">{{ source.label }} · {{ source.detail }}</div>
-        <pre class="evidence-body">{{ source.evidence || $t('aiChat.evidenceEmpty') }}</pre>
+        <div
+          v-if="source.evidence"
+          class="evidence-body markdown"
+          v-html="renderMarkdown(source.evidence)"
+        ></div>
+        <div v-else class="evidence-body">{{ $t('aiChat.evidenceEmpty') }}</div>
       </div>
     </el-dialog>
   </div>
@@ -932,6 +937,30 @@ export default {
   color: #4b5563;
 }
 
+.bubble.markdown ::v-deep table {
+  width: 100%;
+  margin: 0 0 8px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.bubble.markdown ::v-deep th,
+.bubble.markdown ::v-deep td {
+  padding: 6px 8px;
+  border: 1px solid #e5e7eb;
+  text-align: left;
+  vertical-align: top;
+}
+
+.bubble.markdown ::v-deep th {
+  background: #f9fafb;
+  font-weight: 650;
+}
+
+.bubble.markdown ::v-deep table:last-child {
+  margin-bottom: 0;
+}
+
 .thinking {
   display: flex;
   align-items: center;
@@ -1006,8 +1035,62 @@ export default {
   color: #111827;
   font-size: 13px;
   line-height: 1.6;
-  white-space: pre-wrap;
   word-break: break-word;
   font-family: inherit;
+}
+
+.llm-evidence-dialog .evidence-body.markdown p,
+.llm-evidence-dialog .evidence-body.markdown ul,
+.llm-evidence-dialog .evidence-body.markdown ol,
+.llm-evidence-dialog .evidence-body.markdown pre,
+.llm-evidence-dialog .evidence-body.markdown table {
+  margin: 0 0 8px;
+}
+
+.llm-evidence-dialog .evidence-body.markdown p:last-child,
+.llm-evidence-dialog .evidence-body.markdown ul:last-child,
+.llm-evidence-dialog .evidence-body.markdown ol:last-child,
+.llm-evidence-dialog .evidence-body.markdown pre:last-child,
+.llm-evidence-dialog .evidence-body.markdown table:last-child {
+  margin-bottom: 0;
+}
+
+.llm-evidence-dialog .evidence-body.markdown ul,
+.llm-evidence-dialog .evidence-body.markdown ol {
+  padding-left: 1.25em;
+}
+
+.llm-evidence-dialog .evidence-body.markdown li + li {
+  margin-top: 4px;
+}
+
+.llm-evidence-dialog .evidence-body.markdown strong {
+  font-weight: 700;
+}
+
+.llm-evidence-dialog .evidence-body.markdown code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(17, 24, 39, 0.06);
+  font-family: Menlo, Monaco, Consolas, "Courier New", monospace;
+  font-size: 12px;
+}
+
+.llm-evidence-dialog .evidence-body.markdown table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.llm-evidence-dialog .evidence-body.markdown th,
+.llm-evidence-dialog .evidence-body.markdown td {
+  padding: 6px 8px;
+  border: 1px solid #e5e7eb;
+  text-align: left;
+  vertical-align: top;
+}
+
+.llm-evidence-dialog .evidence-body.markdown th {
+  background: #fff;
+  font-weight: 650;
 }
 </style>

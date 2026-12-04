@@ -15,6 +15,42 @@ function renderInline(value) {
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
 }
 
+function splitCells(line) {
+  let text = line.trim()
+  if (text.startsWith('|')) text = text.slice(1)
+  if (text.endsWith('|')) text = text.slice(0, -1)
+  return text.split('|').map((cell) => cell.trim())
+}
+
+function isTableRow(line) {
+  const trimmed = line.trim()
+  return trimmed.startsWith('|') && trimmed.endsWith('|') && splitCells(trimmed).length > 1
+}
+
+function isSeparatorRow(line) {
+  const cells = splitCells(line)
+  return cells.length > 1 && cells.every((cell) => /^:?-{3,}:?$/.test(cell))
+}
+
+function cellAlign(marker) {
+  if (marker.startsWith(':') && marker.endsWith(':')) return 'center'
+  if (marker.endsWith(':')) return 'right'
+  return 'left'
+}
+
+function renderTable(header, aligns, rows) {
+  const head = header.map((cell, index) => {
+    return `<th style="text-align:${aligns[index] || 'left'}">${renderInline(cell)}</th>`
+  }).join('')
+  const body = rows.map((row) => {
+    const cells = header.map((_, index) => {
+      return `<td style="text-align:${aligns[index] || 'left'}">${renderInline(row[index] || '')}</td>`
+    }).join('')
+    return `<tr>${cells}</tr>`
+  }).join('')
+  return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`
+}
+
 /**
  * 把模型回复转成可展示的 HTML。先转义原文，再识别常见 Markdown，
  * 避免回答里的标签被当成页面代码执行。
@@ -107,6 +143,21 @@ export function renderMarkdown(value) {
       closeLists()
       html.push(`<blockquote><p>${renderInline(line.slice(2))}</p></blockquote>`)
       index += 1
+      continue
+    }
+
+    if (isTableRow(line) && index + 1 < lines.length && isSeparatorRow(lines[index + 1])) {
+      closeParagraph()
+      closeLists()
+      const header = splitCells(line)
+      const aligns = splitCells(lines[index + 1]).map(cellAlign)
+      index += 2
+      const rows = []
+      while (index < lines.length && isTableRow(lines[index])) {
+        rows.push(splitCells(lines[index]))
+        index += 1
+      }
+      html.push(renderTable(header, aligns, rows))
       continue
     }
 
