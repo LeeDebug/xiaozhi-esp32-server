@@ -62,4 +62,17 @@ class LlmChatIntentParserTest {
         assertTrue(question.contains("水线"));
         assertTrue(question.contains("再详细一点"));
     }
+
+    @Test
+    void shortNewTopicDoesNotReusePreviousDomain() {
+        LlmChatMessageDTO first = new LlmChatMessageDTO();
+        first.setRole("user");
+        first.setContent("能否去读对话数据");
+        LlmChatMessageDTO second = new LlmChatMessageDTO();
+        second.setRole("user");
+        second.setContent("请分析环控数据");
+
+        String question = LlmChatOrchestrator.questionOf(java.util.List.of(first, second));
+        assertEquals("请分析环控数据", question);
+    }
 }

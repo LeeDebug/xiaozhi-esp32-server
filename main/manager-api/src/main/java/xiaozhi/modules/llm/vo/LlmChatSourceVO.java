@@ -15,4 +15,7 @@ public class LlmChatSourceVO {
 
     @Schema(description = "范围说明，例如近24小时 · 3台设备")
     private String detail;
+
+    @Schema(description = "本轮实际交给模型的数据明细，供页面核对")
+    private String evidence;
 }

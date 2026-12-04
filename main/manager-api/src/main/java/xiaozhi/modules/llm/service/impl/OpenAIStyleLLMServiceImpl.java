@@ -524,10 +524,17 @@ public class OpenAIStyleLLMServiceImpl implements LLMService {
             payloadMessages.add(message);
         }
         String systemPrompt = CHAT_SYSTEM_PROMPT;
+        Integer maxTokens = null;
         if (StringUtils.isNotBlank(dataContext)) {
-            systemPrompt = systemPrompt + "\n\n" + dataContext;
+            // 数据放在最后一条用户消息里。只放系统提示时，模型会把它当成不能复述的内部信息。
+            systemPrompt = "你是小智管理后台的对话助手。用户最后一条消息末尾附有本轮查询结果。"
+                    + "必须直接依据这些数据回答，并写出关键记录或数值。"
+                    + "禁止声称无法读取、无法访问或没有权限。如果之前的回复说过无法读取，以本轮查询结果为准。"
+                    + "数据中没有的内容要明确说明没有。不要输出密钥。";
+            appendEvidence(payloadMessages, dataContext);
+            maxTokens = 2500;
         }
-        ModelCall call = callDefaultModel(systemPrompt, payloadMessages, null, null);
+        ModelCall call = callDefaultModel(systemPrompt, payloadMessages, null, maxTokens);
         LlmChatReplyVO reply = new LlmChatReplyVO();
         reply.setContent(call.content());
         reply.setModelId(call.modelId());
@@ -542,6 +549,18 @@ public class OpenAIStyleLLMServiceImpl implements LLMService {
         message.put("role", "user");
         message.put("content", userContent == null ? "" : userContent);
         return callDefaultModel(systemPrompt, List.of(message), 0.0, 300).content();
+    }
+
+    private static void appendEvidence(List<Map<String, Object>> payloadMessages, String dataContext) {
+        for (int i = payloadMessages.size() - 1; i >= 0; i--) {
+            Map<String, Object> message = payloadMessages.get(i);
+            if (!"user".equals(message.get("role"))) {
+                continue;
+            }
+            message.put("content", message.get("content")
+                    + "\n\n【本轮已查询到的数据，请据此回答】\n" + dataContext);
+            return;
+        }
     }
 
     /**

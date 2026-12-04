@@ -59,6 +59,9 @@
                     <span v-for="source in item.sources" :key="source.domain" class="source-chip">
                       {{ source.label }} · {{ source.detail }}
                     </span>
+                    <button type="button" class="evidence-btn" @click="openEvidence(item)">
+                      {{ $t('aiChat.viewEvidence') }}
+                    </button>
                   </div>
                   <div class="bubble">{{ item.content }}</div>
                 </div>
@@ -95,6 +98,19 @@
         </div>
       </div>
     </div>
+    <el-dialog
+      :title="$t('aiChat.evidenceTitle')"
+      :visible.sync="evidenceVisible"
+      width="760px"
+      append-to-body
+      custom-class="llm-evidence-dialog"
+    >
+      <div v-if="evidenceSources.length === 0" class="evidence-empty">{{ $t('aiChat.evidenceEmpty') }}</div>
+      <div v-for="(source, index) in evidenceSources" :key="(source.domain || 'src') + index" class="evidence-block">
+        <div class="evidence-head">{{ source.label }} · {{ source.detail }}</div>
+        <pre class="evidence-body">{{ source.evidence || $t('aiChat.evidenceEmpty') }}</pre>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -114,6 +130,8 @@ export default {
       modelLoaded: false,
       model: { available: false, modelName: '', apiModel: '' },
       messages: [],
+      evidenceVisible: false,
+      evidenceSources: [],
     }
   },
   computed: {
@@ -172,6 +190,10 @@ export default {
         const el = this.$refs.thread
         if (el) el.scrollTop = el.scrollHeight
       })
+    },
+    openEvidence(item) {
+      this.evidenceSources = (item && item.sources) || []
+      this.evidenceVisible = true
     },
     onEnter(event) {
       if (event.shiftKey) return
@@ -461,6 +483,16 @@ export default {
   padding: 2px 8px;
 }
 
+.evidence-btn {
+  border: none;
+  background: transparent;
+  color: #c2410c;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0 4px;
+  text-decoration: underline;
+}
+
 .bubble {
   padding: 10px 14px;
   border-radius: 14px;
@@ -521,5 +553,42 @@ export default {
   min-width: 88px;
   background: var(--sys-primary, #ff7d00);
   border-color: var(--sys-primary, #ff7d00);
+}
+</style>
+
+<style lang="scss">
+.llm-evidence-dialog {
+  text-align: left;
+}
+
+.llm-evidence-dialog .evidence-empty {
+  color: #6b7280;
+  font-size: 13px;
+}
+
+.llm-evidence-dialog .evidence-block + .evidence-block {
+  margin-top: 16px;
+}
+
+.llm-evidence-dialog .evidence-head {
+  font-size: 13px;
+  font-weight: 650;
+  color: #9a3412;
+  margin-bottom: 8px;
+}
+
+.llm-evidence-dialog .evidence-body {
+  margin: 0;
+  max-height: 360px;
+  overflow: auto;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #f8fafc;
+  color: #111827;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
 }
 </style>

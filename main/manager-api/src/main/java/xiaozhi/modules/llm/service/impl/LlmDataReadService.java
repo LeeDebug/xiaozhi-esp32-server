@@ -63,15 +63,17 @@ public class LlmDataReadService {
     }
 
     private void appendClimate(StringBuilder digest, List<LlmChatSourceVO> sources) {
+        int start = digest.length();
         digest.append("【环控】当前系统没有接入环控数据（温度、湿度、通风、二氧化碳等）。")
                 .append("不要用灯光、水温或其他分组代替，直接说明当前没有环控数据。\n");
-        sources.add(source(LlmDataDomainCatalog.CLIMATE, "未接入"));
+        sources.add(source(LlmDataDomainCatalog.CLIMATE, "未接入", digest, start));
     }
 
     private void appendChat(StringBuilder digest, List<LlmChatSourceVO> sources, DevicePick pick, int hours) {
+        int start = digest.length();
         if (pick.unmatched()) {
             digest.append("【对话记录】没有找到名为「").append(pick.hint()).append("」的可见设备，因此没有查询会话。\n");
-            sources.add(source(LlmDataDomainCatalog.CHAT, "未找到设备"));
+            sources.add(source(LlmDataDomainCatalog.CHAT, "未找到设备", digest, start));
             return;
         }
         long since = System.currentTimeMillis() - hours * 3600_000L;
@@ -133,15 +135,16 @@ public class LlmDataReadService {
         if (kept == 0) {
             digest.append("该时间窗内没有可读的对话正文。\n");
         }
-        sources.add(source(LlmDataDomainCatalog.CHAT, "近" + hours + "小时 · " + kept + "条摘录"));
+        sources.add(source(LlmDataDomainCatalog.CHAT, "近" + hours + "小时 · " + kept + "条摘录", digest, start));
     }
 
     private void appendMetrics(StringBuilder digest, List<LlmChatSourceVO> sources, String domain, DevicePick pick,
             int hours) {
+        int start = digest.length();
         String label = LlmDataDomainCatalog.label(domain);
         if (pick.unmatched()) {
             digest.append("【").append(label).append("】没有找到名为「").append(pick.hint()).append("」的可见设备。\n");
-            sources.add(source(domain, "未找到设备"));
+            sources.add(source(domain, "未找到设备", digest, start));
             return;
         }
         List<String> keys = LlmDataDomainCatalog.metricKeys(domain);
@@ -178,7 +181,7 @@ public class LlmDataReadService {
         digest.append('\n');
         if (byDevice.isEmpty()) {
             digest.append("该时间窗内没有").append(label).append("上报。不要编造数值。\n");
-            sources.add(source(domain, "近" + hours + "小时 · 无数据"));
+            sources.add(source(domain, "近" + hours + "小时 · 无数据", digest, start));
             return;
         }
         for (Map.Entry<String, List<Map<String, Object>>> entry : byDevice.entrySet()) {
@@ -212,7 +215,7 @@ public class LlmDataReadService {
                         .append(" | ").append(formatTime(row.get("reportTime"))).append('\n');
             }
         }
-        sources.add(source(domain, "近" + hours + "小时 · " + byDevice.size() + "台设备"));
+        sources.add(source(domain, "近" + hours + "小时 · " + byDevice.size() + "台设备", digest, start));
     }
 
     private DevicePick resolveDevices(String hint) {
@@ -242,11 +245,12 @@ public class LlmDataReadService {
         return DevicePick.matched(hint.trim(), matched);
     }
 
-    private static LlmChatSourceVO source(String domain, String detail) {
+    private static LlmChatSourceVO source(String domain, String detail, StringBuilder digest, int start) {
         LlmChatSourceVO vo = new LlmChatSourceVO();
         vo.setDomain(domain);
         vo.setLabel(LlmDataDomainCatalog.label(domain));
         vo.setDetail(detail);
+        vo.setEvidence(digest.substring(start).trim());
         return vo;
     }
 

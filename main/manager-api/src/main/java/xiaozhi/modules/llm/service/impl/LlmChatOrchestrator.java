@@ -36,9 +36,10 @@ public class LlmChatOrchestrator {
             """;
 
     private static final String DATA_INSTRUCTION = """
-            下面是系统按用户当前问题查询到的只读数据摘要。
-            只能依据摘要中的事实回答。摘要没有的数字、设备和结论，要明确说数据中没有，不要编造。
-            不要建议修改寄存器，也不要给出下发控制、改阀、改行车的操作步骤。
+            下面是本轮已经从数据库查到的数据，不是待用户补充的材料。
+            请直接根据这些数据回答：有记录就列出时间、设备、角色和内容或数值；没有记录就明确说该时间范围内没有数据。
+            禁止回答「无法读取」「无法访问」「没有权限」「请到后台查看」。这些数据就是你已经读到的内容。
+            数据里没有的数字不要编造。不要给出下发控制、改阀、改行车的操作步骤。
             """;
 
     private final LLMService llmService;
@@ -58,6 +59,7 @@ public class LlmChatOrchestrator {
             } catch (Exception e) {
                 log.error("读取对话分析数据失败", e);
                 dataContext = DATA_INSTRUCTION + "\n数据查询失败。请告诉用户暂时无法读取系统数据，不要编造数值。";
+                read = new LlmDataReadResult(dataContext, List.of(failedSource()));
             }
         }
         LlmChatReplyVO reply = llmService.chat(messages, dataContext);
@@ -103,9 +105,27 @@ public class LlmChatOrchestrator {
         if (last == null) {
             return "";
         }
-        if (last.length() < 12 && previous != null) {
+        if (isFollowUp(last) && previous != null) {
             return previous + "\n" + last;
         }
         return last;
+    }
+
+    /** 只有「再详细一点」这类追问才带上上一句，避免短的新问题被绑到上一个数据域。 */
+    static boolean isFollowUp(String text) {
+        if (text == null || text.length() >= 12) {
+            return false;
+        }
+        return text.contains("详细") || text.contains("继续") || text.startsWith("再")
+                || text.contains("这个") || text.contains("那个") || text.contains("呢");
+    }
+
+    private static xiaozhi.modules.llm.vo.LlmChatSourceVO failedSource() {
+        xiaozhi.modules.llm.vo.LlmChatSourceVO source = new xiaozhi.modules.llm.vo.LlmChatSourceVO();
+        source.setDomain("error");
+        source.setLabel("数据查询");
+        source.setDetail("失败");
+        source.setEvidence("数据查询失败，本轮没有拿到可用明细。");
+        return source;
     }
 }
