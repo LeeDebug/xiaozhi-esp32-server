@@ -115,7 +115,11 @@ public interface DataReportRecordDao extends BaseDao<DataReportRecordEntity> {
      */
     @Select("SELECT r.device_id AS deviceId, r.mac_address AS macAddress, r.metric_key AS metricKey, "
             + "r.metric_name AS metricName, r.value AS value, r.status AS status, r.value_range AS valueRange, "
-            + "r.report_time AS reportTime FROM data_report_record r "
+            + "r.report_time AS reportTime, "
+            + "(SELECT COALESCE(NULLIF(d2.alias, ''), NULLIF(d2.mac_address, ''), d2.id) FROM ai_device d2 "
+            + "WHERE d2.client_id = r.device_id OR d2.id = r.device_id OR d2.mac_address = r.device_id "
+            + "OR d2.mac_address = r.mac_address LIMIT 1) AS deviceName "
+            + "FROM data_report_record r "
             + "INNER JOIN (SELECT r2.device_id, r2.metric_key, MAX(r2.report_time) AS mt "
             + "FROM data_report_record r2 WHERE r2.report_time >= #{since} AND FIND_IN_SET(r2.metric_key, #{keysCsv}) "
             + "AND (#{viewAll} = 1 OR EXISTS (SELECT 1 FROM ai_device d WHERE d.user_id = #{userId} "
@@ -140,7 +144,11 @@ public interface DataReportRecordDao extends BaseDao<DataReportRecordEntity> {
             @Param("viewAll") boolean viewAll);
 
     @Select("SELECT r.device_id AS deviceId, r.mac_address AS macAddress, r.metric_name AS metricName, "
-            + "r.value AS value, r.report_time AS reportTime FROM data_report_record r "
+            + "r.value AS value, r.report_time AS reportTime, "
+            + "(SELECT COALESCE(NULLIF(d2.alias, ''), NULLIF(d2.mac_address, ''), d2.id) FROM ai_device d2 "
+            + "WHERE d2.client_id = r.device_id OR d2.id = r.device_id OR d2.mac_address = r.device_id "
+            + "OR d2.mac_address = r.mac_address LIMIT 1) AS deviceName "
+            + "FROM data_report_record r "
             + "WHERE r.status = 0 AND r.report_time >= #{since} AND FIND_IN_SET(r.metric_key, #{keysCsv}) AND "
             + SCOPE_CONDITION
             + " AND (#{restricted} = 0 OR FIND_IN_SET(LOWER(r.mac_address), #{idCsv}) "

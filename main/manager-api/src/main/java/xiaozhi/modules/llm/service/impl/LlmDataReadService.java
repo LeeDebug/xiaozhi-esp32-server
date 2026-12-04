@@ -125,7 +125,7 @@ public class LlmDataReadService {
             return;
         }
         for (Map.Entry<String, List<Map<String, Object>>> entry : byDevice.entrySet()) {
-            digest.append("设备 ").append(displayName(entry.getKey(), pick)).append("：\n");
+            digest.append("设备 ").append(displayName(entry.getValue().get(0), pick)).append("：\n");
             BigDecimal eggTotal = null;
             BigDecimal feed = null;
             boolean hasWaterFeed = false;
@@ -298,7 +298,8 @@ public class LlmDataReadService {
         List<String> wakeup = chatWakeupWordFilter.activeWords();
         digest.append("【对话记录】近").append(hours).append("小时");
         if (mac != null) {
-            digest.append("，设备 ").append(mac);
+            String named = pick.nameOf(mac);
+            digest.append("，设备 ").append(isDeviceName(named, mac, "") ? named : mac);
         } else if (StringUtils.isNotBlank(pick.hint())) {
             digest.append("，匹配到多台设备，未按单台收窄");
         } else {
@@ -381,7 +382,7 @@ public class LlmDataReadService {
             return;
         }
         for (Map.Entry<String, List<Map<String, Object>>> entry : byDevice.entrySet()) {
-            digest.append("设备 ").append(displayName(entry.getKey(), pick)).append("：\n");
+            digest.append("设备 ").append(displayName(entry.getValue().get(0), pick)).append("：\n");
             for (Map<String, Object> row : entry.getValue()) {
                 digest.append("- ").append(StringUtils.defaultIfBlank(str(row.get("metricName")), str(row.get("metricKey"))))
                         .append('=').append(number(row.get("value")))
@@ -406,7 +407,7 @@ public class LlmDataReadService {
         if (recentAbnormal != null && !recentAbnormal.isEmpty()) {
             digest.append("最近异常：\n");
             for (Map<String, Object> row : recentAbnormal) {
-                digest.append("- ").append(displayName(deviceKey(row), pick)).append(" | ")
+                digest.append("- ").append(displayName(row, pick)).append(" | ")
                         .append(str(row.get("metricName"))).append('=').append(number(row.get("value")))
                         .append(" | ").append(formatTime(row.get("reportTime"))).append('\n');
             }
@@ -422,7 +423,7 @@ public class LlmDataReadService {
             devices = List.of();
         }
         if (StringUtils.isBlank(hint)) {
-            return DevicePick.all(devices.size());
+            return DevicePick.all(devices);
         }
         String needle = hint.trim().toLowerCase(Locale.ROOT);
         List<Map<String, Object>> matched = new ArrayList<>();
@@ -458,9 +459,32 @@ public class LlmDataReadService {
         return str(row.get("deviceId"));
     }
 
-    private static String displayName(String key, DevicePick pick) {
-        String name = pick.nameOf(key);
-        return StringUtils.isNotBlank(name) ? name : key;
+    /** 有别名时用别名。别名缺失时才退回 MAC 或设备 ID。 */
+    private static String displayName(Map<String, Object> row, DevicePick pick) {
+        String mac = str(row.get("macAddress"));
+        String deviceId = str(row.get("deviceId"));
+        String fromRow = str(row.get("deviceName"));
+        if (isDeviceName(fromRow, mac, deviceId)) {
+            return fromRow;
+        }
+        String fromPick = pick.nameOf(StringUtils.defaultIfBlank(mac, deviceId));
+        if (isDeviceName(fromPick, mac, deviceId)) {
+            return fromPick;
+        }
+        if (StringUtils.isNotBlank(fromRow)) {
+            return fromRow;
+        }
+        if (StringUtils.isNotBlank(fromPick)) {
+            return fromPick;
+        }
+        return StringUtils.defaultIfBlank(mac, deviceId);
+    }
+
+    private static boolean isDeviceName(String name, String mac, String deviceId) {
+        if (StringUtils.isBlank(name)) {
+            return false;
+        }
+        return !name.equalsIgnoreCase(mac) && !name.equalsIgnoreCase(deviceId);
     }
 
     private static String formatTime(Object value) {
@@ -512,9 +536,10 @@ public class LlmDataReadService {
             this.names = names;
         }
 
-        static DevicePick all(int visible) {
+        static DevicePick all(List<Map<String, Object>> devices) {
+            int visible = devices == null ? 0 : devices.size();
             String note = visible == 0 ? "当前账号下没有可见设备。" : "未指定设备，汇总可见设备。";
-            return new DevicePick(false, false, "", "", null, note, Map.of());
+            return new DevicePick(false, false, "", "", null, note, nameIndex(devices));
         }
 
         static DevicePick unmatched(String hint) {
@@ -523,24 +548,19 @@ public class LlmDataReadService {
 
         static DevicePick matched(String hint, List<Map<String, Object>> devices) {
             List<String> ids = new ArrayList<>();
-            Map<String, String> names = new LinkedHashMap<>();
             String onlyMac = null;
             for (Map<String, Object> device : devices) {
                 String mac = str(device.get("macAddress"));
                 String deviceId = str(device.get("deviceId"));
-                String name = str(device.get("name"));
                 if (StringUtils.isNotBlank(mac)) {
                     ids.add(mac.toLowerCase(Locale.ROOT));
-                    names.put(mac, StringUtils.defaultIfBlank(name, mac));
-                    names.put(mac.toLowerCase(Locale.ROOT), StringUtils.defaultIfBlank(name, mac));
                     onlyMac = mac;
                 }
                 if (StringUtils.isNotBlank(deviceId)) {
                     ids.add(deviceId.toLowerCase(Locale.ROOT));
-                    names.put(deviceId, StringUtils.defaultIfBlank(name, deviceId));
-                    names.put(deviceId.toLowerCase(Locale.ROOT), StringUtils.defaultIfBlank(name, deviceId));
                 }
             }
+            Map<String, String> names = nameIndex(devices);
             String note = devices.size() == 1
                     ? "已按设备「" + hint + "」收窄。"
                     : "「" + hint + "」匹配到 " + devices.size() + " 台设备。";
@@ -570,6 +590,27 @@ public class LlmDataReadService {
 
         String note() {
             return note;
+        }
+
+        static Map<String, String> nameIndex(List<Map<String, Object>> devices) {
+            Map<String, String> names = new LinkedHashMap<>();
+            if (devices == null) {
+                return names;
+            }
+            for (Map<String, Object> device : devices) {
+                String mac = str(device.get("macAddress"));
+                String deviceId = str(device.get("deviceId"));
+                String name = str(device.get("name"));
+                if (StringUtils.isNotBlank(mac)) {
+                    names.put(mac, StringUtils.defaultIfBlank(name, mac));
+                    names.put(mac.toLowerCase(Locale.ROOT), StringUtils.defaultIfBlank(name, mac));
+                }
+                if (StringUtils.isNotBlank(deviceId)) {
+                    names.put(deviceId, StringUtils.defaultIfBlank(name, deviceId));
+                    names.put(deviceId.toLowerCase(Locale.ROOT), StringUtils.defaultIfBlank(name, deviceId));
+                }
+            }
+            return names;
         }
 
         String nameOf(String key) {
