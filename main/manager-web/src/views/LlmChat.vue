@@ -107,7 +107,12 @@
                       {{ $t('aiChat.viewEvidence') }}
                     </button>
                   </div>
-                  <div class="bubble">{{ item.content }}</div>
+                  <div
+                    v-if="item.role === 'assistant'"
+                    class="bubble markdown"
+                    v-html="renderMarkdown(item.content)"
+                  ></div>
+                  <div v-else class="bubble">{{ item.content }}</div>
                 </div>
               </div>
 
@@ -162,6 +167,7 @@
 <script>
 import HeaderBar from '@/components/HeaderBar.vue'
 import llmChat from '@/apis/module/llmChat.js'
+import { renderMarkdown } from '@/utils/renderMarkdown'
 
 const AVATAR_COLORS = ['#eb6800', '#d97706', '#0f766e', '#2563eb', '#7c3aed']
 
@@ -214,6 +220,7 @@ export default {
     this.loadModel()
   },
   methods: {
+    renderMarkdown,
     loadModel() {
       llmChat.model((res) => {
         this.modelLoaded = true
@@ -835,6 +842,94 @@ export default {
 .row.user .bubble {
   background: #fff7ed;
   border: 1px solid #ffedd5;
+}
+
+.bubble.markdown {
+  white-space: normal;
+  text-align: left;
+}
+
+.bubble.markdown ::v-deep p,
+.bubble.markdown ::v-deep ul,
+.bubble.markdown ::v-deep ol,
+.bubble.markdown ::v-deep pre,
+.bubble.markdown ::v-deep blockquote,
+.bubble.markdown ::v-deep h1,
+.bubble.markdown ::v-deep h2,
+.bubble.markdown ::v-deep h3,
+.bubble.markdown ::v-deep h4 {
+  margin: 0 0 8px;
+}
+
+.bubble.markdown ::v-deep p:last-child,
+.bubble.markdown ::v-deep ul:last-child,
+.bubble.markdown ::v-deep ol:last-child,
+.bubble.markdown ::v-deep pre:last-child,
+.bubble.markdown ::v-deep blockquote:last-child,
+.bubble.markdown ::v-deep h1:last-child,
+.bubble.markdown ::v-deep h2:last-child,
+.bubble.markdown ::v-deep h3:last-child,
+.bubble.markdown ::v-deep h4:last-child {
+  margin-bottom: 0;
+}
+
+.bubble.markdown ::v-deep ul,
+.bubble.markdown ::v-deep ol {
+  padding-left: 1.25em;
+}
+
+.bubble.markdown ::v-deep li + li {
+  margin-top: 4px;
+}
+
+.bubble.markdown ::v-deep strong {
+  font-weight: 700;
+}
+
+.bubble.markdown ::v-deep h1,
+.bubble.markdown ::v-deep h2,
+.bubble.markdown ::v-deep h3,
+.bubble.markdown ::v-deep h4 {
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.bubble.markdown ::v-deep h1 { font-size: 18px; }
+.bubble.markdown ::v-deep h2 { font-size: 16px; }
+.bubble.markdown ::v-deep h3,
+.bubble.markdown ::v-deep h4 { font-size: 15px; }
+
+.bubble.markdown ::v-deep code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(17, 24, 39, 0.06);
+  font-family: Menlo, Monaco, Consolas, "Courier New", monospace;
+  font-size: 12px;
+}
+
+.bubble.markdown ::v-deep pre {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #111827;
+  color: #f9fafb;
+  overflow-x: auto;
+  white-space: pre-wrap;
+}
+
+.bubble.markdown ::v-deep pre code {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.bubble.markdown ::v-deep a {
+  color: #c2410c;
+}
+
+.bubble.markdown ::v-deep blockquote {
+  padding-left: 10px;
+  border-left: 3px solid #fed7aa;
+  color: #4b5563;
 }
 
 .thinking {
