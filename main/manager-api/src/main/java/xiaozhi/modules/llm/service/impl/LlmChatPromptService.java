@@ -32,7 +32,7 @@ public class LlmChatPromptService {
             水料比、蛋料比，用 ratio。
             水线、缺水、冲洗、水表、加药、饮水、水温，用 waterline。
             料线、料塔、行车、喂料、耗料，用 feedline。
-            环控、舍内温度、湿度、通风、二氧化碳、氨气，用 climate。水温不要算作环控。
+            环控、舍内温度、湿度、通风、二氧化碳、氨气、甲醛、空气质量、TVOC、一氧化碳，用 climate。水温不要算作环控。
             device 是用户点名的设备别名或 MAC，没有则为空字符串。
             hours 是用户明确说的时间跨度（小时）。上周或近7天用 168，昨天或今天用 24，本月用 720，没说则为 0。
             格式示例：{"domains":["egg"],"device":"","hours":168}

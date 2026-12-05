@@ -133,10 +133,6 @@ public class DataReportRecordServiceImpl extends BaseServiceImpl<DataReportRecor
         List<DataReportRecordEntity> entities = new ArrayList<>();
         for (Map.Entry<String, Object> entry : dto.getData().entrySet()) {
             String key = entry.getKey();
-            BigDecimal num = toBigDecimal(entry.getValue());
-            if (num == null) {
-                continue;
-            }
             DataReportMetricEntity meta = metricCatalog().get(key);
             DataReportRecordEntity e = new DataReportRecordEntity();
             e.setDeviceId(dto.getDeviceId());
@@ -144,10 +140,22 @@ public class DataReportRecordServiceImpl extends BaseServiceImpl<DataReportRecor
             e.setMetricKey(key);
             e.setMetricName(meta != null ? meta.getMetricName() : key);
             e.setValueRange(meta != null ? meta.getValueRange() : null);
-            e.setValue(num);
             e.setStatus(1);
             e.setReportTime(reportTime);
             e.setCreateTime(now);
+            if (isTextMetric(key)) {
+                String text = toMetricText(entry.getValue());
+                if (text == null) {
+                    continue;
+                }
+                e.setValueText(text);
+            } else {
+                BigDecimal num = toBigDecimal(entry.getValue());
+                if (num == null) {
+                    continue;
+                }
+                e.setValue(normalizeMetricValue(num));
+            }
             entities.add(e);
         }
         if (!entities.isEmpty()) {
@@ -486,6 +494,7 @@ public class DataReportRecordServiceImpl extends BaseServiceImpl<DataReportRecor
         vo.setMetric(e.getMetricName());
         vo.setValueRange(e.getValueRange());
         vo.setValue(e.getValue());
+        vo.setValueText(e.getValueText());
         vo.setStatus(e.getStatus() != null && e.getStatus() == 1 ? "normal" : "abnormal");
         vo.setTime(formatTime(e.getReportTime()));
         vo.setReportTime(e.getReportTime());
@@ -695,6 +704,30 @@ public class DataReportRecordServiceImpl extends BaseServiceImpl<DataReportRecor
 
     private BigDecimal toBigDecimal(Object o) {
         return toBD(o);
+    }
+
+    /** 环控序列号、固件版本含字母或超长数字，不能写入数值列。 */
+    private static boolean isTextMetric(String key) {
+        return "mb-mcp_environmentSerial".equals(key) || "mb-mcp_environmentVersion".equals(key);
+    }
+
+    private static String toMetricText(Object value) {
+        if (value == null) {
+            return null;
+        }
+        String text = String.valueOf(value).trim();
+        if (text.isEmpty() || "null".equals(text)) {
+            return null;
+        }
+        return text.length() > 64 ? text.substring(0, 64) : text;
+    }
+
+    /** 气体浓度示例为 0.044 ppm，入库前收到 4 位小数，避免 double 尾差。 */
+    private static BigDecimal normalizeMetricValue(BigDecimal num) {
+        if (num.scale() > 4) {
+            return num.setScale(4, RoundingMode.HALF_UP);
+        }
+        return num;
     }
 
     private Long toLong(Object o) {

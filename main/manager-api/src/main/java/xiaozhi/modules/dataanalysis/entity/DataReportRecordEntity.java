@@ -36,6 +36,9 @@ public class DataReportRecordEntity {
     @Schema(description = "数值")
     private BigDecimal value;
 
+    @Schema(description = "非数值原文，如环控序列号、固件版本")
+    private String valueText;
+
     @Schema(description = "状态 1正常 0异常")
     private Integer status;
 

@@ -169,8 +169,10 @@ export default {
           if (body && body.code === 0 && body.data) {
             this.pagedData = (body.data.list || []).map((row) => {
               const meta = getMetric(row.metricKey)
+              const text = row.valueText != null && row.valueText !== '' ? row.valueText : null
               return Object.assign({}, row, {
                 valueRange: row.valueRange || (meta ? meta.range : ''),
+                value: text != null ? text : row.value,
               })
             })
             this.total = body.data.total || 0

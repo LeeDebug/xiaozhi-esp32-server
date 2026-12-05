@@ -1,9 +1,10 @@
 /**
- * 设备上报字段目录（自动生成，请勿手工逐条修改）
+ * 设备上报字段目录（Excel 部分自动生成，请勿手工逐条修改）
  * 数据来源：《AI语音管家与生产监控终端通讯控制逻辑表》→「管家」工作表，按序号顺序。
  * 约定：key 为存储 / 交互 / 传输的唯一标识（纯英文，统一 mb-mcp_ 前缀）；
  *       label 仅用于前端中文展示；range 为 Excel「取值范围」列的说明。
  * 说明：序号 167「模块状态」为 0xA6 的 16 位状态字，其位 0~9 已拆为独立字段（带 bit 属性）。
+ * 序号 168 起为环控采集器（微雪 Environment X6）字段，不在上述 Excel 寄存器表内，无 HEX 地址。
  */
 export const METRIC_PREFIX = "mb-mcp_"
 
@@ -160,6 +161,27 @@ export const REPORT_METRICS = [
   { seq: 167, key: "mb-mcp_moduleWeighingSystem", label: "模块状态·位7 称重系统", group: "设备停启用状态", rw: "R", defaultValue: "", hex: "0xA6", range: "0xA6 位7；0 停用   1启用  合同默认标配", bit: 7 },
   { seq: 167, key: "mb-mcp_moduleIotCommunication", label: "模块状态·位8 物联网（与小牧博士物联网是否有通信）", group: "设备停启用状态", rw: "R", defaultValue: "", hex: "0xA6", range: "0xA6 位8；0 停用   1启用  合同默认标配", bit: 8 },
   { seq: 167, key: "mb-mcp_moduleLightDimming", label: "模块状态·位9 灯光调光系统", group: "设备停启用状态", rw: "R", defaultValue: "", hex: "0xA6", range: "0xA6 位9；0 停用   1启用  合同默认标配", bit: 9 },
+  { seq: 168, key: "mb-mcp_environmentIaq", label: "环控·空气质量指数 IAQ", group: "环控采集器", rw: "R", defaultValue: "", hex: "", range: "实时浓度，空气质量指数 IAQ；量程上限见 IAQ 通道量程字段" },
+  { seq: 169, key: "mb-mcp_environmentTvoc", label: "环控·总挥发性有机物 TVOC", group: "环控采集器", rw: "R", defaultValue: "", hex: "", range: "实时浓度，总挥发性有机物 TVOC，单位 ppm，保留 3 位小数" },
+  { seq: 170, key: "mb-mcp_environmentHcho", label: "环控·甲醛 HCHO", group: "环控采集器", rw: "R", defaultValue: "", hex: "", range: "实时浓度，甲醛 HCHO，单位 ppm，保留 3 位小数" },
+  { seq: 171, key: "mb-mcp_environmentCo", label: "环控·一氧化碳 CO", group: "环控采集器", rw: "R", defaultValue: "", hex: "", range: "实时浓度，一氧化碳 CO，单位 ppm，保留 3 位小数" },
+  { seq: 172, key: "mb-mcp_environmentTemperature", label: "环控·温度", group: "环控采集器", rw: "R", defaultValue: "", hex: "", range: "实时温度，单位 ℃" },
+  { seq: 173, key: "mb-mcp_environmentHumidity", label: "环控·湿度", group: "环控采集器", rw: "R", defaultValue: "", hex: "", range: "实时湿度，单位 %RH" },
+  { seq: 174, key: "mb-mcp_environmentIaqType", label: "环控·IAQ 传感器类型", group: "环控采集器", rw: "R", defaultValue: "", hex: "", range: "IAQ 通道传感器类型编码，示例 51（0x33）" },
+  { seq: 175, key: "mb-mcp_environmentIaqRange", label: "环控·IAQ 量程上限", group: "环控采集器", rw: "R", defaultValue: "", hex: "", range: "IAQ 通道检测量程上限" },
+  { seq: 176, key: "mb-mcp_environmentIaqUnit", label: "环控·IAQ 单位编码", group: "环控采集器", rw: "R", defaultValue: "", hex: "", range: "IAQ 通道单位编码，0x00=IAQ，0x02=ppm" },
+  { seq: 177, key: "mb-mcp_environmentTvocType", label: "环控·TVOC 传感器类型", group: "环控采集器", rw: "R", defaultValue: "", hex: "", range: "TVOC 通道传感器类型编码，示例 24（0x18）" },
+  { seq: 178, key: "mb-mcp_environmentTvocRange", label: "环控·TVOC 量程上限", group: "环控采集器", rw: "R", defaultValue: "", hex: "", range: "TVOC 通道检测量程上限，单位 ppm" },
+  { seq: 179, key: "mb-mcp_environmentTvocUnit", label: "环控·TVOC 单位编码", group: "环控采集器", rw: "R", defaultValue: "", hex: "", range: "TVOC 通道单位编码，0x02=ppm" },
+  { seq: 180, key: "mb-mcp_environmentHchoType", label: "环控·HCHO 传感器类型", group: "环控采集器", rw: "R", defaultValue: "", hex: "", range: "HCHO 通道传感器类型编码，示例 23（0x17）" },
+  { seq: 181, key: "mb-mcp_environmentHchoRange", label: "环控·HCHO 量程上限", group: "环控采集器", rw: "R", defaultValue: "", hex: "", range: "HCHO 通道检测量程上限，单位 ppm" },
+  { seq: 182, key: "mb-mcp_environmentHchoUnit", label: "环控·HCHO 单位编码", group: "环控采集器", rw: "R", defaultValue: "", hex: "", range: "HCHO 通道单位编码，0x02=ppm" },
+  { seq: 183, key: "mb-mcp_environmentCoType", label: "环控·CO 传感器类型", group: "环控采集器", rw: "R", defaultValue: "", hex: "", range: "CO 通道传感器类型编码，示例 25（0x19）" },
+  { seq: 184, key: "mb-mcp_environmentCoRange", label: "环控·CO 量程上限", group: "环控采集器", rw: "R", defaultValue: "", hex: "", range: "CO 通道检测量程上限，单位 ppm" },
+  { seq: 185, key: "mb-mcp_environmentCoUnit", label: "环控·CO 单位编码", group: "环控采集器", rw: "R", defaultValue: "", hex: "", range: "CO 通道单位编码，0x02=ppm" },
+  { seq: 186, key: "mb-mcp_environmentLed", label: "环控·运行灯", group: "环控采集器", rw: "R", defaultValue: "", hex: "", range: "运行灯状态，0=关闭，非 0=闪烁" },
+  { seq: 187, key: "mb-mcp_environmentSerial", label: "环控·序列号", group: "环控采集器", rw: "R", defaultValue: "", hex: "", range: "传感器 6 字节序列号，按字符串上送" },
+  { seq: 188, key: "mb-mcp_environmentVersion", label: "环控·固件版本", group: "环控采集器", rw: "R", defaultValue: "", hex: "", range: "传感器固件版本号，按字符串上送" },
 ]
 
 export const REPORT_METRIC_GROUPS = (() => {

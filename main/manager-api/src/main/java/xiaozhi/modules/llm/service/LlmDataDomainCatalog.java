@@ -5,7 +5,8 @@ import java.util.List;
 
 /**
  * 对话取数用的数据域。水线、料线、产蛋按字段目录挑选；
- * 比值域只取水料比与蛋料比计算所需字段。环控当前没有上报字段。
+ * 比值域只取水料比与蛋料比计算所需字段。
+ * 环控只取采集器实时浓度，不含类型、量程、单位、序列号和固件版本。
  */
 public final class LlmDataDomainCatalog {
 
@@ -26,6 +27,13 @@ public final class LlmDataDomainCatalog {
     private static final List<String> FEED_KEYS = buildFeedKeys();
     private static final List<String> EGG_KEYS = buildEggKeys();
     private static final List<String> RATIO_KEYS = buildRatioKeys();
+    private static final List<String> CLIMATE_KEYS = List.of(
+            "mb-mcp_environmentIaq",
+            "mb-mcp_environmentTvoc",
+            "mb-mcp_environmentHcho",
+            "mb-mcp_environmentCo",
+            "mb-mcp_environmentTemperature",
+            "mb-mcp_environmentHumidity");
 
     private LlmDataDomainCatalog() {
     }
@@ -42,6 +50,9 @@ public final class LlmDataDomainCatalog {
         }
         if (RATIO.equals(domain)) {
             return RATIO_KEYS;
+        }
+        if (CLIMATE.equals(domain)) {
+            return CLIMATE_KEYS;
         }
         return List.of();
     }

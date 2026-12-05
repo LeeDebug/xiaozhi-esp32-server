@@ -47,6 +47,9 @@ class LlmChatIntentParserTest {
 
         LlmChatIntent climate = LlmChatIntentParser.fromKeywords("分析一下环控温度和湿度");
         assertTrue(climate.domains().contains(LlmDataDomainCatalog.CLIMATE));
+
+        LlmChatIntent gas = LlmChatIntentParser.fromKeywords("舍内甲醛和TVOC怎么样");
+        assertTrue(gas.domains().contains(LlmDataDomainCatalog.CLIMATE));
     }
 
     @Test
@@ -118,6 +121,10 @@ class LlmChatIntentParserTest {
         assertTrue(LlmDataDomainCatalog.metricKeys(LlmDataDomainCatalog.RATIO)
                 .contains("mb-mcp_waterFeedRatio"));
         assertEquals("环控", LlmDataDomainCatalog.label(LlmDataDomainCatalog.CLIMATE));
+        assertTrue(LlmDataDomainCatalog.metricKeys(LlmDataDomainCatalog.CLIMATE)
+                .contains("mb-mcp_environmentTemperature"));
+        assertTrue(LlmDataDomainCatalog.metricKeys(LlmDataDomainCatalog.CLIMATE)
+                .contains("mb-mcp_environmentHcho"));
         assertEquals("账号数据", LlmDataDomainCatalog.label(LlmDataDomainCatalog.ACCOUNT));
     }
 

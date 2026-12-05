@@ -77,7 +77,8 @@ public final class LlmChatIntentParser {
         if (containsAny(text, "料线", "料塔", "行车", "喂料", "耗料")) {
             found.add(LlmDataDomainCatalog.FEEDLINE);
         }
-        boolean climate = containsAny(text, "环控", "湿度", "通风", "二氧化碳", "氨气")
+        boolean climate = containsAny(text, "环控", "湿度", "通风", "二氧化碳", "氨气",
+                "甲醛", "空气质量", "一氧化碳", "TVOC", "tvoc", "IAQ", "iaq", "HCHO", "hcho")
                 || (text.contains("温度") && !text.contains("水温"));
         if (climate) {
             found.add(LlmDataDomainCatalog.CLIMATE);

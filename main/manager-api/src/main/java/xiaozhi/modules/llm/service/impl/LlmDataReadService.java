@@ -62,7 +62,7 @@ public class LlmDataReadService {
             if (LlmDataDomainCatalog.CHAT.equals(domain)) {
                 appendChat(digest, sources, pick, hours);
             } else if (LlmDataDomainCatalog.CLIMATE.equals(domain)) {
-                appendClimate(digest, sources);
+                appendClimate(digest, sources, pick, hours);
             } else if (LlmDataDomainCatalog.ACCOUNT.equals(domain)) {
                 appendAccount(digest, sources);
             } else if (LlmDataDomainCatalog.RATIO.equals(domain)) {
@@ -258,11 +258,15 @@ public class LlmDataReadService {
         }
     }
 
-    private void appendClimate(StringBuilder digest, List<LlmChatSourceVO> sources) {
+    private void appendClimate(StringBuilder digest, List<LlmChatSourceVO> sources, DevicePick pick, int hours) {
         int start = digest.length();
-        digest.append("【环控】当前系统没有接入环控数据（温度、湿度、通风、二氧化碳等）。")
-                .append("不要用灯光、水温或其他分组代替，直接说明当前没有环控数据。\n");
-        sources.add(source(LlmDataDomainCatalog.CLIMATE, "未接入", digest, start));
+        int sourceBefore = sources.size();
+        digest.append("【环控】已接入空气质量指数、TVOC、甲醛、一氧化碳、温度、湿度。")
+                .append("通风、二氧化碳、氨气仍没有上报字段，不要用灯光或水温代替。\n");
+        appendMetrics(digest, sources, LlmDataDomainCatalog.CLIMATE, pick, hours);
+        if (sources.size() > sourceBefore) {
+            sources.get(sources.size() - 1).setEvidence(digest.substring(start).trim());
+        }
     }
 
     private void appendChat(StringBuilder digest, List<LlmChatSourceVO> sources, DevicePick pick, int hours) {

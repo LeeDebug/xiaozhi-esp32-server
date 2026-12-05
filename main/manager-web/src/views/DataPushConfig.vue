@@ -250,6 +250,7 @@ Content-Type: application/json
   "location": { "lng": 0.0, "lat": 0.0 }
 }</pre>
         <p>约定：<code>data</code> 中的 key 必须与第 1 步 <code>reportContent</code> 返回的英文 key 一一对应；<code>deviceInfo</code> / <code>location</code> 仅在对应开关为 1 时携带；数值字段按目录中的「取值范围」上送。</p>
+        <p>环控采集器（微雪 Environment X6）使用 <code>mb-mcp_environment*</code>。实时浓度按数值上送：IAQ、TVOC（ppm）、甲醛 HCHO（ppm）、一氧化碳 CO（ppm）、温度（℃）、湿度（%RH），气体浓度保留 3 位小数。各通道的传感器类型、量程上限、单位编码（<code>0</code>=IAQ，<code>2</code>=ppm）以及运行灯（<code>0</code> 关闭，非 0 闪烁）也是数值。序列号 <code>mb-mcp_environmentSerial</code> 与固件版本 <code>mb-mcp_environmentVersion</code> 必须按字符串上送，例如 <code>"123456789123"</code>、<code>"iNoseX6202511121439"</code>。</p>
 
         <h4>3. 位字段与 RS485 读取（重要）</h4>
         <p>目录中带「位」的 10 个 key（<code>mb-mcp_moduleWaterLineFlush</code> … <code>mb-mcp_moduleLightDimming</code>）
