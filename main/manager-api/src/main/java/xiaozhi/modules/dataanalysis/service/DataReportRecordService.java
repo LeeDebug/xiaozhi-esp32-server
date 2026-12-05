@@ -10,6 +10,8 @@ import xiaozhi.modules.dataanalysis.vo.DataAnalysisStatisticsVO;
 import xiaozhi.modules.dataanalysis.vo.DataPreviewDashboardVO;
 import xiaozhi.modules.dataanalysis.vo.DataPredictionPointVO;
 import xiaozhi.modules.dataanalysis.vo.DataReportRecordVO;
+import xiaozhi.modules.dataanalysis.vo.DataReportSnapshotDetailVO;
+import xiaozhi.modules.dataanalysis.vo.DataReportSnapshotVO;
 import xiaozhi.modules.dataanalysis.vo.MetricMetaVO;
 
 public interface DataReportRecordService {
@@ -20,9 +22,19 @@ public interface DataReportRecordService {
     void upload(DataReportUploadDTO dto);
 
     /**
-     * 数据预览分页
+     * 数据预览分页。支持设备、指标、关键字、分组、中国时间范围，以及隐藏数值为 0 的记录。
      */
     PageData<DataReportRecordVO> preview(Map<String, Object> params);
+
+    /**
+     * 按一次上报分页。一行对应同一设备、同一采集时间的一整包字段。
+     */
+    PageData<DataReportSnapshotVO> previewSnapshots(Map<String, Object> params);
+
+    /**
+     * 打开一次上报，按字段目录分组返回该包的全部字段。
+     */
+    DataReportSnapshotDetailVO previewSnapshot(Map<String, Object> params);
 
     /**
      * 数据分析统计

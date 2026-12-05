@@ -8,14 +8,18 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Random;
+import java.util.stream.Collectors;
 
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -49,6 +53,8 @@ import xiaozhi.modules.dataanalysis.vo.DataAnalysisStatisticsVO;
 import xiaozhi.modules.dataanalysis.vo.DataPreviewDashboardVO;
 import xiaozhi.modules.dataanalysis.vo.DataPredictionPointVO;
 import xiaozhi.modules.dataanalysis.vo.DataReportRecordVO;
+import xiaozhi.modules.dataanalysis.vo.DataReportSnapshotDetailVO;
+import xiaozhi.modules.dataanalysis.vo.DataReportSnapshotVO;
 import xiaozhi.modules.dataanalysis.vo.MetricDistributionVO;
 import xiaozhi.modules.dataanalysis.vo.MetricMetaVO;
 import xiaozhi.modules.model.entity.ModelConfigEntity;
@@ -63,6 +69,11 @@ public class DataReportRecordServiceImpl extends BaseServiceImpl<DataReportRecor
     /** 统一按中国时间格式化，避免受服务器 JVM 默认时区影响 */
     private static final DateTimeFormatter CHINA_TIME_FORMATTER = DateTimeFormatter
             .ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.of("Asia/Shanghai"));
+
+    /** 解析前端传来的中国时间字面值，不带时区。 */
+    private static final DateTimeFormatter CHINA_LOCAL_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+    private static final ZoneId CHINA_ZONE = ZoneId.of("Asia/Shanghai");
 
     /** 中国时间相对 UTC 的固定偏移 */
     private static final long CHINA_OFFSET_MILLIS = 8L * 60 * 60 * 1000;
@@ -175,36 +186,92 @@ public class DataReportRecordServiceImpl extends BaseServiceImpl<DataReportRecor
     @Override
     public PageData<DataReportRecordVO> preview(Map<String, Object> params) {
         IPage<DataReportRecordEntity> page = getPage(params, "report_time", false);
-        LambdaQueryWrapper<DataReportRecordEntity> wrapper = new LambdaQueryWrapper<>();
-        String keyword = (String) params.get("keyword");
-        if (StringUtils.isNotBlank(keyword)) {
-            String like = "%" + keyword + "%";
-            wrapper.and(w -> w.like(DataReportRecordEntity::getDeviceId, like)
-                    .or().like(DataReportRecordEntity::getMetricName, like)
-                    .or().like(DataReportRecordEntity::getMetricKey, like));
-        }
-        String metric = (String) params.get("metric");
-        if (StringUtils.isNotBlank(metric)) {
-            wrapper.eq(DataReportRecordEntity::getMetricKey, metric);
-        }
-        String deviceId = (String) params.get("deviceId");
-        if (StringUtils.isNotBlank(deviceId)) {
-            wrapper.eq(DataReportRecordEntity::getDeviceId, deviceId);
-        }
-        String macAddress = (String) params.get("macAddress");
-        if (StringUtils.isNotBlank(macAddress)) {
-            wrapper.eq(DataReportRecordEntity::getMacAddress, macAddress.trim());
-        }
-        if (!viewAllUserData()) {
-            wrapper.apply("EXISTS (SELECT 1 FROM ai_device d WHERE d.user_id = {0} "
-                    + "AND (d.client_id = device_id OR d.id = device_id OR d.mac_address = device_id))",
-                    scopedUserId());
-        }
+        LambdaQueryWrapper<DataReportRecordEntity> wrapper = visibleRecordWrapper();
+        applyRecordFilters(wrapper, params);
         dataReportRecordDao.selectPage(page, wrapper);
         List<DataReportRecordVO> voList = page.getRecords().stream()
                 .map(this::toVO)
-                .collect(java.util.stream.Collectors.toList());
+                .collect(Collectors.toList());
         return new PageData<>(voList, page.getTotal());
+    }
+
+    @Override
+    public PageData<DataReportSnapshotVO> previewSnapshots(Map<String, Object> params) {
+        int page = clampInt(params.get("page"), 1, 1, 100000);
+        int limit = clampInt(params.get("limit"), 10, 1, 50);
+        int offset = (page - 1) * limit;
+        String macAddress = blankToNull(text(params.get("macAddress")));
+        String keyword = blankToNull(text(params.get("keyword")));
+        String groupName = blankToNull(text(params.get("group")));
+        Date startTime = parseChinaTime(text(params.get("startTime")));
+        Date endTime = parseChinaTime(text(params.get("endTime")));
+        boolean viewAll = viewAllUserData();
+        Long userId = scopedUserId();
+        long total = toLong(dataReportRecordDao.countSnapshots(macAddress, keyword, groupName, startTime, endTime,
+                userId, viewAll));
+        List<DataReportSnapshotVO> list = new ArrayList<>();
+        if (total > 0 && offset < total) {
+            for (Map<String, Object> row : dataReportRecordDao.selectSnapshots(macAddress, keyword, groupName,
+                    startTime, endTime, userId, viewAll, offset, limit)) {
+                list.add(toSnapshotVO(row));
+            }
+        }
+        return new PageData<>(list, total);
+    }
+
+    @Override
+    public DataReportSnapshotDetailVO previewSnapshot(Map<String, Object> params) {
+        DataReportSnapshotDetailVO vo = new DataReportSnapshotDetailVO();
+        String deviceId = blankToNull(text(params.get("deviceId")));
+        Long reportTimeMs = toEpochMillis(params.get("reportTimeMs"));
+        if (reportTimeMs == null) {
+            reportTimeMs = parseLong(text(params.get("reportTimeMs")));
+        }
+        vo.setDeviceId(deviceId);
+        if (deviceId == null || reportTimeMs == null) {
+            return vo;
+        }
+        Date reportTime = new Date(reportTimeMs);
+        List<DataReportRecordEntity> rows = selectSnapshotRows(deviceId, reportTime, reportTime);
+        if (rows.isEmpty()) {
+            // 库里的 datetime 只到秒。绝对毫秒带回时若带了亚秒，按同一秒再取一次，并只保留最接近的那一包。
+            rows = selectSnapshotRows(deviceId, reportTime, new Date(reportTimeMs + 1000L));
+            rows = keepNearestReport(rows, reportTimeMs);
+        }
+        if (rows.isEmpty()) {
+            vo.setReportTimeMs(reportTimeMs);
+            vo.setTime(formatTime(reportTime));
+            vo.setDeviceName(dataReportRecordDao.selectDeviceName(deviceId, null));
+            return vo;
+        }
+        rows.sort(snapshotFieldOrder());
+        String macAddress = rows.get(0).getMacAddress();
+        vo.setMacAddress(macAddress);
+        vo.setDeviceName(StringUtils.defaultIfBlank(dataReportRecordDao.selectDeviceName(deviceId, macAddress),
+                StringUtils.defaultIfBlank(macAddress, deviceId)));
+        Date actualTime = rows.get(0).getReportTime();
+        vo.setReportTimeMs(actualTime != null ? actualTime.getTime() : reportTimeMs);
+        vo.setTime(formatTime(actualTime));
+        vo.setFieldCount(rows.size());
+
+        Map<String, DataReportSnapshotDetailVO.Group> groups = new LinkedHashMap<>();
+        int nonZero = 0;
+        for (DataReportRecordEntity row : rows) {
+            DataReportSnapshotDetailVO.Field field = toSnapshotField(row);
+            if (!field.isZero()) {
+                nonZero++;
+            }
+            String groupName = StringUtils.defaultString(field.getGroup());
+            DataReportSnapshotDetailVO.Group group = groups.computeIfAbsent(groupName, name -> {
+                DataReportSnapshotDetailVO.Group created = new DataReportSnapshotDetailVO.Group();
+                created.setName(name);
+                return created;
+            });
+            group.getFields().add(field);
+        }
+        vo.setNonZeroCount(nonZero);
+        vo.setGroups(new ArrayList<>(groups.values()));
+        return vo;
     }
 
     @Override
@@ -728,6 +795,212 @@ public class DataReportRecordServiceImpl extends BaseServiceImpl<DataReportRecor
             return num.setScale(4, RoundingMode.HALF_UP);
         }
         return num;
+    }
+
+    /** 与看板的设备归属条件一致，已回填 mac_address 的记录也能被看到。 */
+    private LambdaQueryWrapper<DataReportRecordEntity> visibleRecordWrapper() {
+        LambdaQueryWrapper<DataReportRecordEntity> wrapper = new LambdaQueryWrapper<>();
+        if (!viewAllUserData()) {
+            wrapper.apply("EXISTS (SELECT 1 FROM ai_device d WHERE d.user_id = {0} "
+                    + "AND (d.client_id = device_id OR d.id = device_id OR d.mac_address = device_id "
+                    + "OR d.mac_address = mac_address))",
+                    scopedUserId());
+        }
+        return wrapper;
+    }
+
+    private void applyRecordFilters(LambdaQueryWrapper<DataReportRecordEntity> wrapper, Map<String, Object> params) {
+        String keyword = text(params.get("keyword"));
+        if (StringUtils.isNotBlank(keyword)) {
+            String like = "%" + keyword.trim() + "%";
+            wrapper.and(w -> w.like(DataReportRecordEntity::getDeviceId, like)
+                    .or().like(DataReportRecordEntity::getMetricName, like)
+                    .or().like(DataReportRecordEntity::getMetricKey, like)
+                    .or().like(DataReportRecordEntity::getMacAddress, like));
+        }
+        String metric = text(params.get("metric"));
+        if (StringUtils.isNotBlank(metric)) {
+            wrapper.eq(DataReportRecordEntity::getMetricKey, metric.trim());
+        }
+        String deviceId = text(params.get("deviceId"));
+        if (StringUtils.isNotBlank(deviceId)) {
+            wrapper.eq(DataReportRecordEntity::getDeviceId, deviceId.trim());
+        }
+        String macAddress = text(params.get("macAddress"));
+        if (StringUtils.isNotBlank(macAddress)) {
+            wrapper.eq(DataReportRecordEntity::getMacAddress, macAddress.trim());
+        }
+        Date startTime = parseChinaTime(text(params.get("startTime")));
+        if (startTime != null) {
+            wrapper.ge(DataReportRecordEntity::getReportTime, startTime);
+        }
+        Date endTime = parseChinaTime(text(params.get("endTime")));
+        if (endTime != null) {
+            wrapper.le(DataReportRecordEntity::getReportTime, endTime);
+        }
+        String groupName = text(params.get("group"));
+        if (StringUtils.isNotBlank(groupName)) {
+            wrapper.apply(
+                    "EXISTS (SELECT 1 FROM data_report_metric m WHERE m.metric_key = metric_key AND m.group_name = {0})",
+                    groupName.trim());
+        }
+        if (truthy(text(params.get("hideZero")))) {
+            wrapper.apply("((value IS NOT NULL AND value <> 0) OR (value_text IS NOT NULL AND value_text <> ''))");
+        }
+    }
+
+    private List<DataReportRecordEntity> keepNearestReport(List<DataReportRecordEntity> rows, long reportTimeMs) {
+        if (rows == null || rows.isEmpty()) {
+            return rows == null ? new ArrayList<>() : rows;
+        }
+        Date nearest = rows.stream()
+                .map(DataReportRecordEntity::getReportTime)
+                .filter(Objects::nonNull)
+                .min(Comparator.comparingLong(time -> Math.abs(time.getTime() - reportTimeMs)))
+                .orElse(null);
+        if (nearest == null) {
+            return rows;
+        }
+        long nearestMs = nearest.getTime();
+        return rows.stream()
+                .filter(row -> row.getReportTime() != null && row.getReportTime().getTime() == nearestMs)
+                .collect(Collectors.toList());
+    }
+
+    private List<DataReportRecordEntity> selectSnapshotRows(String deviceId, Date startInclusive, Date endExclusive) {
+        LambdaQueryWrapper<DataReportRecordEntity> wrapper = visibleRecordWrapper();
+        wrapper.eq(DataReportRecordEntity::getDeviceId, deviceId);
+        if (startInclusive.getTime() == endExclusive.getTime()) {
+            wrapper.eq(DataReportRecordEntity::getReportTime, startInclusive);
+        } else {
+            wrapper.ge(DataReportRecordEntity::getReportTime, startInclusive)
+                    .lt(DataReportRecordEntity::getReportTime, endExclusive);
+        }
+        return dataReportRecordDao.selectList(wrapper);
+    }
+
+    private Comparator<DataReportRecordEntity> snapshotFieldOrder() {
+        return Comparator
+                .comparingInt((DataReportRecordEntity row) -> {
+                    DataReportMetricEntity meta = metricCatalog().get(row.getMetricKey());
+                    return meta != null && meta.getSeq() != null ? meta.getSeq() : Integer.MAX_VALUE;
+                })
+                .thenComparingInt(row -> {
+                    DataReportMetricEntity meta = metricCatalog().get(row.getMetricKey());
+                    return meta != null && meta.getBitIndex() != null ? meta.getBitIndex() : -1;
+                })
+                .thenComparing(row -> row.getMetricKey() == null ? "" : row.getMetricKey());
+    }
+
+    private DataReportSnapshotDetailVO.Field toSnapshotField(DataReportRecordEntity row) {
+        DataReportMetricEntity meta = metricCatalog().get(row.getMetricKey());
+        DataReportSnapshotDetailVO.Field field = new DataReportSnapshotDetailVO.Field();
+        field.setMetricKey(row.getMetricKey());
+        field.setMetric(StringUtils.defaultIfBlank(row.getMetricName(), row.getMetricKey()));
+        field.setGroup(meta != null ? StringUtils.defaultString(meta.getGroupName()) : "");
+        String valueRange = StringUtils.defaultIfBlank(row.getValueRange(), meta != null ? meta.getValueRange() : null);
+        field.setValueRange(valueRange);
+        boolean hasText = StringUtils.isNotBlank(row.getValueText());
+        boolean numericZero = row.getValue() == null || row.getValue().compareTo(BigDecimal.ZERO) == 0;
+        field.setZero(!hasText && numericZero);
+        if (hasText) {
+            field.setValue(row.getValueText());
+        } else if (row.getValue() != null) {
+            field.setValue(row.getValue().stripTrailingZeros().toPlainString());
+        } else {
+            field.setValue("");
+        }
+        return field;
+    }
+
+    private DataReportSnapshotVO toSnapshotVO(Map<String, Object> row) {
+        DataReportSnapshotVO vo = new DataReportSnapshotVO();
+        vo.setDeviceId(text(row.get("deviceId")));
+        vo.setMacAddress(text(row.get("macAddress")));
+        vo.setDeviceName(StringUtils.defaultIfBlank(text(row.get("deviceName")),
+                StringUtils.defaultIfBlank(vo.getMacAddress(), vo.getDeviceId())));
+        Long reportTimeMs = toEpochMillis(row.get("reportTime"));
+        vo.setReportTimeMs(reportTimeMs);
+        vo.setTime(reportTimeMs != null ? formatTime(new Date(reportTimeMs)) : formatTime(row.get("reportTime")));
+        vo.setFieldCount(toLong(row.get("fieldCount")));
+        vo.setNonZeroCount(toLong(row.get("nonZeroCount")));
+        return vo;
+    }
+
+    /**
+     * 前端传入的是中国时间字面值。转成绝对时刻后，由 JDBC 的 serverTimezone=UTC
+     * 写成与 report_time 相同的 UTC 墙钟，和列表里 formatTime 的展示互为逆运算。
+     */
+    private Date parseChinaTime(String value) {
+        if (StringUtils.isBlank(value)) {
+            return null;
+        }
+        try {
+            LocalDateTime local = LocalDateTime.parse(value.trim(), CHINA_LOCAL_FORMATTER);
+            return Date.from(local.atZone(CHINA_ZONE).toInstant());
+        } catch (DateTimeParseException ex) {
+            log.warn("无法解析数据预览时间参数: {}", value);
+            return null;
+        }
+    }
+
+    private Long toEpochMillis(Object value) {
+        if (value instanceof LocalDateTime) {
+            return ((LocalDateTime) value).toInstant(ZoneOffset.UTC).toEpochMilli();
+        }
+        if (value instanceof Date) {
+            return ((Date) value).getTime();
+        }
+        if (value instanceof Number) {
+            return ((Number) value).longValue();
+        }
+        if (value instanceof CharSequence) {
+            String raw = value.toString().trim();
+            if (raw.matches("\\d+")) {
+                return parseLong(raw);
+            }
+            try {
+                return LocalDateTime.parse(raw, CHINA_LOCAL_FORMATTER).toInstant(ZoneOffset.UTC).toEpochMilli();
+            } catch (DateTimeParseException ex) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private Long parseLong(String value) {
+        if (StringUtils.isBlank(value)) {
+            return null;
+        }
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    private int clampInt(Object value, int fallback, int min, int max) {
+        int parsed = fallback;
+        if (value != null && StringUtils.isNotBlank(value.toString())) {
+            try {
+                parsed = Integer.parseInt(value.toString().trim());
+            } catch (NumberFormatException ex) {
+                parsed = fallback;
+            }
+        }
+        return Math.min(max, Math.max(min, parsed));
+    }
+
+    private String text(Object value) {
+        return value == null ? null : value.toString();
+    }
+
+    private String blankToNull(String value) {
+        return StringUtils.isBlank(value) ? null : value.trim();
+    }
+
+    private boolean truthy(String value) {
+        return "1".equals(value) || "true".equalsIgnoreCase(value) || "yes".equalsIgnoreCase(value);
     }
 
     private Long toLong(Object o) {

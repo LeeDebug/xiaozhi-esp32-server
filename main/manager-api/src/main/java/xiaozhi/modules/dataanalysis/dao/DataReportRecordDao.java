@@ -169,4 +169,49 @@ public interface DataReportRecordDao extends BaseDao<DataReportRecordEntity> {
             + " AND r.report_time IS NOT NULL GROUP BY dow, hr")
     List<Map<String, Object>> selectHourlyDistribution(@Param("offsetHours") int offsetHours,
             @Param("userId") Long userId, @Param("viewAll") boolean viewAll);
+
+    /**
+     * 快照列表的公共过滤。关键字和分组用 EXISTS 判断「这一包里有没有命中」，
+     * 字段数仍然统计整包，避免被收成命中行数。
+     * 时间参数是绝对时刻，JDBC 按 serverTimezone=UTC 写成与 report_time 相同的 UTC 墙钟。
+     */
+    String SNAPSHOT_WHERE = " WHERE " + SCOPE_CONDITION
+            + " AND r.report_time IS NOT NULL"
+            + " AND (#{macAddress} IS NULL OR #{macAddress} = '' OR r.mac_address = #{macAddress})"
+            + " AND (#{startTime} IS NULL OR r.report_time >= #{startTime})"
+            + " AND (#{endTime} IS NULL OR r.report_time <= #{endTime})"
+            + " AND (((#{keyword} IS NULL OR #{keyword} = '') AND (#{groupName} IS NULL OR #{groupName} = ''))"
+            + " OR EXISTS (SELECT 1 FROM data_report_record c"
+            + " LEFT JOIN data_report_metric m ON m.metric_key = c.metric_key"
+            + " WHERE c.device_id = r.device_id AND c.report_time = r.report_time"
+            + " AND ((#{keyword} IS NULL OR #{keyword} = '')"
+            + " OR c.metric_name LIKE CONCAT('%', #{keyword}, '%')"
+            + " OR c.metric_key LIKE CONCAT('%', #{keyword}, '%')"
+            + " OR c.device_id LIKE CONCAT('%', #{keyword}, '%')"
+            + " OR IFNULL(c.mac_address, '') LIKE CONCAT('%', #{keyword}, '%'))"
+            + " AND (#{groupName} IS NULL OR #{groupName} = '' OR m.group_name = #{groupName})))";
+
+    @Select("SELECT COUNT(*) FROM (SELECT 1 FROM data_report_record r " + SNAPSHOT_WHERE
+            + " GROUP BY r.device_id, r.report_time) snapshot_page")
+    Long countSnapshots(@Param("macAddress") String macAddress, @Param("keyword") String keyword,
+            @Param("groupName") String groupName, @Param("startTime") Date startTime, @Param("endTime") Date endTime,
+            @Param("userId") Long userId, @Param("viewAll") boolean viewAll);
+
+    @Select("SELECT r.device_id AS deviceId, MAX(r.mac_address) AS macAddress, r.report_time AS reportTime, "
+            + "COUNT(*) AS fieldCount, "
+            + "SUM(CASE WHEN (r.value IS NOT NULL AND r.value <> 0) "
+            + "OR (r.value_text IS NOT NULL AND r.value_text <> '') THEN 1 ELSE 0 END) AS nonZeroCount, "
+            + "(SELECT COALESCE(NULLIF(d2.alias, ''), NULLIF(d2.mac_address, ''), d2.id) FROM ai_device d2 "
+            + "WHERE d2.client_id = r.device_id OR d2.id = r.device_id OR d2.mac_address = r.device_id LIMIT 1) AS deviceName "
+            + "FROM data_report_record r " + SNAPSHOT_WHERE
+            + " GROUP BY r.device_id, r.report_time ORDER BY r.report_time DESC LIMIT #{offset}, #{limit}")
+    List<Map<String, Object>> selectSnapshots(@Param("macAddress") String macAddress, @Param("keyword") String keyword,
+            @Param("groupName") String groupName, @Param("startTime") Date startTime, @Param("endTime") Date endTime,
+            @Param("userId") Long userId, @Param("viewAll") boolean viewAll, @Param("offset") int offset,
+            @Param("limit") int limit);
+
+    @Select("SELECT COALESCE(NULLIF(alias, ''), NULLIF(mac_address, ''), id) FROM ai_device "
+            + "WHERE client_id = #{deviceId} OR id = #{deviceId} OR mac_address = #{deviceId} "
+            + "OR (#{mac} IS NOT NULL AND #{mac} <> '' AND mac_address = #{mac}) LIMIT 1")
+    String selectDeviceName(@Param("deviceId") String deviceId, @Param("mac") String mac);
 }

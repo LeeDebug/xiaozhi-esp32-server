@@ -24,6 +24,8 @@ import xiaozhi.modules.dataanalysis.vo.DataAnalysisStatisticsVO;
 import xiaozhi.modules.dataanalysis.vo.DataPreviewDashboardVO;
 import xiaozhi.modules.dataanalysis.vo.DataPredictionPointVO;
 import xiaozhi.modules.dataanalysis.vo.DataReportRecordVO;
+import xiaozhi.modules.dataanalysis.vo.DataReportSnapshotDetailVO;
+import xiaozhi.modules.dataanalysis.vo.DataReportSnapshotVO;
 import xiaozhi.modules.dataanalysis.vo.MetricMetaVO;
 
 @RestController
@@ -45,6 +47,18 @@ public class DataReportRecordController {
     @Operation(summary = "数据预览分页")
     public Result<PageData<DataReportRecordVO>> preview(@RequestParam Map<String, Object> params) {
         return new Result<PageData<DataReportRecordVO>>().ok(dataReportRecordService.preview(params));
+    }
+
+    @GetMapping("/preview/snapshots")
+    @Operation(summary = "按一次上报分页")
+    public Result<PageData<DataReportSnapshotVO>> previewSnapshots(@RequestParam Map<String, Object> params) {
+        return new Result<PageData<DataReportSnapshotVO>>().ok(dataReportRecordService.previewSnapshots(params));
+    }
+
+    @GetMapping("/preview/snapshot")
+    @Operation(summary = "一次上报的分组明细")
+    public Result<DataReportSnapshotDetailVO> previewSnapshot(@RequestParam Map<String, Object> params) {
+        return new Result<DataReportSnapshotDetailVO>().ok(dataReportRecordService.previewSnapshot(params));
     }
 
     @GetMapping("/statistics")

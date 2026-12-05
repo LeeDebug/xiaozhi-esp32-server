@@ -10,6 +10,11 @@ export default {
       deviceId: params.deviceId || '',
       macAddress: params.macAddress || '',
       metric: params.metric || '',
+      keyword: params.keyword || '',
+      group: params.group || '',
+      startTime: params.startTime || '',
+      endTime: params.endTime || '',
+      hideZero: params.hideZero || '',
       page: params.page || 1,
       limit: params.limit || 12,
     }).toString();
@@ -24,6 +29,57 @@ export default {
         console.error('请求失败:', err);
         RequestService.reAjaxFun(() => {
           this.preview(params, callback);
+        });
+      }).send();
+  },
+
+  /**
+   * 按一次上报分页
+   */
+  snapshots(params, callback) {
+    const queryParams = new URLSearchParams({
+      macAddress: params.macAddress || '',
+      keyword: params.keyword || '',
+      group: params.group || '',
+      startTime: params.startTime || '',
+      endTime: params.endTime || '',
+      page: params.page || 1,
+      limit: params.limit || 10,
+    }).toString();
+    RequestService.sendRequest()
+      .url(`${getServiceUrl()}/data-analysis/preview/snapshots?${queryParams}`)
+      .method('GET')
+      .success((res) => {
+        RequestService.clearRequestTime();
+        callback(res);
+      })
+      .networkFail((err) => {
+        console.error('请求失败:', err);
+        RequestService.reAjaxFun(() => {
+          this.snapshots(params, callback);
+        });
+      }).send();
+  },
+
+  /**
+   * 一次上报的分组明细
+   */
+  snapshot(params, callback) {
+    const queryParams = new URLSearchParams({
+      deviceId: params.deviceId || '',
+      reportTimeMs: params.reportTimeMs || '',
+    }).toString();
+    RequestService.sendRequest()
+      .url(`${getServiceUrl()}/data-analysis/preview/snapshot?${queryParams}`)
+      .method('GET')
+      .success((res) => {
+        RequestService.clearRequestTime();
+        callback(res);
+      })
+      .networkFail((err) => {
+        console.error('请求失败:', err);
+        RequestService.reAjaxFun(() => {
+          this.snapshot(params, callback);
         });
       }).send();
   },
