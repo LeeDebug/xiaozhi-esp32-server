@@ -593,10 +593,21 @@ public class AgentSnapshotServiceImpl extends BaseServiceImpl<AgentSnapshotDao, 
         if (agent == null || StringUtils.isBlank(agent.getMemModelId())) {
             return;
         }
-        if (Constant.MEMORY_NO_MEM.equals(agent.getMemModelId())) {
-            agentChatHistoryService.deleteByAgentId(agent.getId(), true, true);
-            agent.setSummaryMemory("");
-        } else if (Constant.MEMORY_MEM_REPORT_ONLY.equals(agent.getMemModelId())) {
+        // ============================================================================
+        // 【危险功能已禁用 · 请勿开启】快照中「无记忆」(Memory_nomem) 时清空历史记录
+        // 原逻辑会调用 agentChatHistoryService.deleteByAgentId(agentId, true, true)，
+        // 物理删除该智能体在 ai_agent_chat_history 与 ai_agent_chat_audio 中的全部
+        // 对话记录和音频，不可逆，已导致生产环境误删事故。
+        // 仅希望停止新增记录时，请使用「会话记录配置 = 不记录」(chatHistoryConf = 0)，
+        // 该配置只拦截上报，不会删除已有数据。
+        // 如确需恢复以下删除逻辑，必须先完整备份数据库并经业务方明确确认。
+        // ----------------------------------------------------------------------------
+        // if (Constant.MEMORY_NO_MEM.equals(agent.getMemModelId())) {
+        //     agentChatHistoryService.deleteByAgentId(agent.getId(), true, true);
+        //     agent.setSummaryMemory("");
+        // }
+        // ============================================================================
+        if (Constant.MEMORY_MEM_REPORT_ONLY.equals(agent.getMemModelId())) {
             agent.setSummaryMemory("");
         }
     }
