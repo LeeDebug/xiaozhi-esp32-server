@@ -61,7 +61,16 @@
                                     <div class="content-wrapper">
                                         <div v-for="(item, idx) in extractContentFromString(message.content)" :key="idx">
                                             <div v-if="item.type === 'text'" class="text-content">{{ item.text }}</div>
-                                            <div v-else-if="item.type === 'tool'" class="tool-call-text">{{ item.text }}</div>
+                                            <div v-else-if="item.type === 'tool'">
+                                                <div class="tool-call-text">{{ item.text }}</div>
+                                                <div v-if="extractShowImageUrl(item.text)" class="tool-image-preview">
+                                                    <el-image
+                                                        :src="extractShowImageUrl(item.text)"
+                                                        :preview-src-list="[extractShowImageUrl(item.text)]"
+                                                        fit="contain"
+                                                        alt="推送图片" />
+                                                </div>
+                                            </div>
                                             <div v-else-if="item.type === 'tool_result'" class="tool-call-text">
                                                 <div v-if="item.text && item.text.length > 80" class="tool-result-wrapper">
                                                     <div v-if="isToolResultCollapsed(index, idx)" class="tool-result-collapsed">
@@ -335,6 +344,22 @@ export default {
 
             // 如果不是 JSON 格式或没有 content 字段，直接返回原内容
             return content;
+        },
+        // 从 self_screen_show_image({"url": "..."}) 工具调用文本中提取图片地址
+        // 只放行 http(s) 图片链接，避免把任意字符串当作资源加载
+        extractShowImageUrl(text) {
+            if (!text || typeof text !== 'string') return '';
+            const match = text.match(/self_screen_show_image\s*\(\s*(\{[\s\S]*?\})\s*\)/);
+            if (!match) return '';
+            let url = '';
+            try {
+                url = JSON.parse(match[1]).url || '';
+            } catch (e) {
+                return '';
+            }
+            if (!/^https?:\/\//i.test(url)) return '';
+            if (!/\.(jpe?g|png|gif|webp)(\?|$)/i.test(url)) return '';
+            return url;
         },
         // 切换工具结果的展开/折叠状态
         toggleToolResult(messageIndex, itemIndex) {
@@ -942,6 +967,20 @@ export default {
     font-size: 12px;
     display: block;
     margin-top: 4px;
+}
+
+.tool-image-preview {
+    margin-top: 8px;
+    width: 240px;
+    height: 100px;
+}
+
+.tool-image-preview .el-image {
+    width: 100%;
+    height: 100%;
+    border-radius: 4px;
+    border: 1px solid var(--sys-surface);
+    background: var(--sys-surface);
 }
 
 .user-message .tool-call-text {
