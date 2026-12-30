@@ -92,7 +92,7 @@
             type="textarea"
             :placeholder="$t('templateQuickConfig.agentSettings.systemPromptPlaceholder')"
             show-word-limit
-            maxlength="2000"
+            maxlength="5000"
             :autosize="{ minRows: 16 }"
           />
         </el-form-item>

@@ -132,7 +132,7 @@
                         resize="none"
                         :placeholder="$t('roleConfig.pleaseEnterContent')"
                         v-model="form.systemPrompt"
-                        maxlength="2000"
+                        maxlength="5000"
                         show-word-limit
                         class="form-textarea"
                       />
