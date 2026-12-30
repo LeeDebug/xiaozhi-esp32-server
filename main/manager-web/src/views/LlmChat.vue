@@ -137,7 +137,6 @@
                 resize="none"
                 :autosize="{ minRows: 2, maxRows: 6 }"
                 :placeholder="$t('aiChat.placeholder')"
-                :disabled="sending || detailLoading || !model.available || !currentId"
                 @keydown.enter.native="onEnter"
               />
               <el-button
@@ -145,6 +144,7 @@
                 class="send-btn"
                 :loading="sending"
                 :disabled="!canSend"
+                @mousedown.native.prevent
                 @click="send"
               >{{ $t('aiChat.send') }}</el-button>
             </div>
@@ -365,6 +365,10 @@ export default {
       return charts
     },
     onEnter(event) {
+      if (this.sending) {
+        event.preventDefault()
+        return
+      }
       if (event.shiftKey) return
       event.preventDefault()
       this.send()
@@ -411,7 +415,7 @@ export default {
           this.touchConversation(savedId, body.data.title ? { title: body.data.title } : null)
         } else {
           this.messages.pop()
-          this.draft = text
+          if (!this.draft.trim()) this.draft = text
           this.$message.error((body && body.msg) || this.$t('aiChat.sendFail'))
         }
         this.scrollToBottom()
