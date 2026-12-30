@@ -2,6 +2,8 @@ package xiaozhi.modules.llm.service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.apache.commons.lang3.StringUtils;
 
@@ -13,6 +15,9 @@ import cn.hutool.json.JSONUtil;
  * 把分类模型的 JSON，或分类失败时的关键词，收成最多两个数据域。
  */
 public final class LlmChatIntentParser {
+
+    private static final Pattern DEVICE_WITH_HAO = Pattern.compile("(\\d+)\\s*号\\s*([栋舍])");
+    private static final Pattern DEVICE_SHORT = Pattern.compile("(\\d+)\\s*([栋舍])");
 
     private static final List<String> ORDER = List.of(
             LlmDataDomainCatalog.CHAT,
@@ -50,7 +55,10 @@ public final class LlmChatIntentParser {
         if (device.length() > 64) {
             device = device.substring(0, 64);
         }
-        return new LlmChatIntent(domains, device, hours);
+        String aggregation = LlmChatIntent.TREND.equalsIgnoreCase(StringUtils.trimToEmpty(json.getStr("aggregation")))
+                ? LlmChatIntent.TREND
+                : LlmChatIntent.LATEST;
+        return new LlmChatIntent(domains, device, hours, aggregation);
     }
 
     /** 分类结果不是 JSON 时，用问题里的词决定要不要查数。 */
@@ -59,31 +67,28 @@ public final class LlmChatIntentParser {
             return LlmChatIntent.none();
         }
         List<String> found = new ArrayList<>();
-        if (containsAny(text, "对话记录", "聊天记录", "会话记录", "用户说", "都在聊", "对话内容")) {
-            found.add(LlmDataDomainCatalog.CHAT);
+        for (String domain : ORDER) {
+            if (LlmMetricDictionary.matches(domain, text)) {
+                found.add(domain);
+            }
         }
-        if (containsAny(text, "几台设备", "设备数量", "设备清单", "几个智能体", "智能体数量", "提示词")) {
-            found.add(LlmDataDomainCatalog.ACCOUNT);
+        String aggregation = LlmMetricDictionary.wantsTrend(text) ? LlmChatIntent.TREND : LlmChatIntent.LATEST;
+        return new LlmChatIntent(normalize(found), deviceFromText(text), hoursFromText(text), aggregation);
+    }
+
+    /** 从最后一次出现的「3号栋 / 3栋」取设备。多行时优先最后一行。 */
+    public static String deviceFromText(String text) {
+        if (StringUtils.isBlank(text)) {
+            return "";
         }
-        if (containsAny(text, "产蛋", "产单", "鸡蛋", "蛋数")) {
-            found.add(LlmDataDomainCatalog.EGG);
+        String[] lines = text.split("\\R");
+        for (int i = lines.length - 1; i >= 0; i--) {
+            String found = matchDevice(lines[i]);
+            if (StringUtils.isNotBlank(found)) {
+                return found;
+            }
         }
-        if (containsAny(text, "水料比", "蛋料比")) {
-            found.add(LlmDataDomainCatalog.RATIO);
-        }
-        if (containsAny(text, "水线", "缺水", "冲洗", "水表", "加药", "饮水", "水温")) {
-            found.add(LlmDataDomainCatalog.WATERLINE);
-        }
-        if (containsAny(text, "料线", "料塔", "行车", "喂料", "耗料")) {
-            found.add(LlmDataDomainCatalog.FEEDLINE);
-        }
-        boolean climate = containsAny(text, "环控", "湿度", "通风", "二氧化碳", "氨气",
-                "甲醛", "空气质量", "一氧化碳", "TVOC", "tvoc", "IAQ", "iaq", "HCHO", "hcho")
-                || (text.contains("温度") && !text.contains("水温"));
-        if (climate) {
-            found.add(LlmDataDomainCatalog.CLIMATE);
-        }
-        return new LlmChatIntent(normalize(found), "", hoursFromText(text));
+        return "";
     }
 
     /**
@@ -97,9 +102,15 @@ public final class LlmChatIntentParser {
         if (keywords != null && keywords.domains() != null) {
             domains.addAll(keywords.domains());
         }
+        String fromText = deviceFromText(question);
         String device = "";
-        if (model != null && StringUtils.isNotBlank(model.device())) {
+        if (StringUtils.isNotBlank(fromText)) {
+            device = fromText;
+        } else if (model != null && StringUtils.isNotBlank(model.device())) {
             device = model.device();
+        }
+        if (device.length() > 64) {
+            device = device.substring(0, 64);
         }
         int hours = 0;
         if (model != null && model.hours() > 0) {
@@ -109,7 +120,11 @@ public final class LlmChatIntentParser {
         } else {
             hours = hoursFromText(question);
         }
-        return new LlmChatIntent(normalize(domains), device, hours);
+        boolean trend = (model != null && model.trend())
+                || (keywords != null && keywords.trend())
+                || LlmMetricDictionary.wantsTrend(question);
+        return new LlmChatIntent(normalize(domains), device, hours,
+                trend ? LlmChatIntent.TREND : LlmChatIntent.LATEST);
     }
 
     /** 从口语时间词推断小时数；没有则返回 0，交给各域默认时间窗。 */
@@ -183,12 +198,25 @@ public final class LlmChatIntentParser {
         return Math.min(hours, LlmDataDomainCatalog.MAX_HOURS);
     }
 
-    private static boolean containsAny(String text, String... words) {
-        for (String word : words) {
-            if (text.contains(word)) {
-                return true;
-            }
+    private static String matchDevice(String line) {
+        if (StringUtils.isBlank(line)) {
+            return "";
         }
-        return false;
+        String withHao = lastDevice(DEVICE_WITH_HAO, line, true);
+        if (StringUtils.isNotBlank(withHao)) {
+            return withHao;
+        }
+        return lastDevice(DEVICE_SHORT, line, false);
+    }
+
+    private static String lastDevice(Pattern pattern, String line, boolean withHao) {
+        Matcher matcher = pattern.matcher(line);
+        String found = "";
+        while (matcher.find()) {
+            found = withHao
+                    ? matcher.group(1) + "号" + matcher.group(2)
+                    : matcher.group(1) + matcher.group(2);
+        }
+        return found;
     }
 }

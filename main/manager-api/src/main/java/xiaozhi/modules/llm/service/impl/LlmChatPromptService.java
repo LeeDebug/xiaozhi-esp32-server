@@ -35,7 +35,8 @@ public class LlmChatPromptService {
             环控、舍内温度、湿度、通风、二氧化碳、氨气、甲醛、空气质量、TVOC、一氧化碳，用 climate。水温不要算作环控。
             device 是用户点名的设备别名或 MAC，没有则为空字符串。
             hours 是用户明确说的时间跨度（小时）。上周或近7天用 168，昨天或今天用 24，本月用 720，没说则为 0。
-            格式示例：{"domains":["egg"],"device":"","hours":168}
+            aggregation 为 latest 或 trend。问当前数值、有没有、多少，用 latest。问趋势、变化、对比、排名、哪天更高或更低，用 trend。
+            格式示例：{"domains":["egg"],"device":"","hours":168,"aggregation":"latest"}
             """;
 
     static final String FALLBACK_DATA_INSTRUCTION = """

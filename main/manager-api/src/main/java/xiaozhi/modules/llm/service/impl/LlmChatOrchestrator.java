@@ -11,6 +11,7 @@ import xiaozhi.modules.llm.dto.LlmChatMessageDTO;
 import xiaozhi.modules.llm.service.LLMService;
 import xiaozhi.modules.llm.service.LlmChatIntent;
 import xiaozhi.modules.llm.service.LlmChatIntentParser;
+import xiaozhi.modules.llm.service.LlmMetricDictionary;
 import xiaozhi.modules.llm.service.LlmDataReadResult;
 import xiaozhi.modules.llm.vo.LlmChatReplyVO;
 
@@ -94,13 +95,24 @@ public class LlmChatOrchestrator {
         return last;
     }
 
-    /** 只有「再详细一点」这类追问才带上上一句，避免短的新问题被绑到上一个数据域。 */
+    /**
+     * 「再详细一点」和「那3号栋」「换成2号舍」沿用上一句。
+     * 本句自己点了数据域时按新问题处理。
+     */
     static boolean isFollowUp(String text) {
-        if (text == null || text.length() >= 12) {
+        if (text == null) {
             return false;
         }
-        return text.contains("详细") || text.contains("继续") || text.startsWith("再")
-                || text.contains("这个") || text.contains("那个") || text.contains("呢");
+        String trimmed = text.trim();
+        if (trimmed.isEmpty() || trimmed.length() >= 24) {
+            return false;
+        }
+        if (trimmed.length() < 12 && (trimmed.contains("详细") || trimmed.contains("继续") || trimmed.startsWith("再")
+                || trimmed.contains("这个") || trimmed.contains("那个") || trimmed.contains("呢"))) {
+            return true;
+        }
+        boolean handoff = trimmed.startsWith("那") || trimmed.startsWith("换成") || trimmed.startsWith("改成");
+        return handoff && !LlmMetricDictionary.mentionsDomain(trimmed);
     }
 
     private static xiaozhi.modules.llm.vo.LlmChatSourceVO failedSource() {

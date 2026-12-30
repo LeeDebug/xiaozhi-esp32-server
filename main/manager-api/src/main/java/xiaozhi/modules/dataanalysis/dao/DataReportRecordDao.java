@@ -135,6 +135,33 @@ public interface DataReportRecordDao extends BaseDao<DataReportRecordEntity> {
             @Param("restricted") int restricted, @Param("idCsv") String idCsv, @Param("userId") Long userId,
             @Param("viewAll") boolean viewAll);
 
+    /**
+     * 每个设备、每个指标、每个时间桶内的最后一条。grain 只能是按小时或按天的格式串。
+     */
+    @Select("SELECT r.device_id AS deviceId, r.mac_address AS macAddress, r.metric_key AS metricKey, "
+            + "r.metric_name AS metricName, r.value AS value, r.report_time AS reportTime, t.bucket AS bucket, "
+            + "(SELECT COALESCE(NULLIF(d2.alias, ''), NULLIF(d2.mac_address, ''), d2.id) FROM ai_device d2 "
+            + "WHERE d2.client_id = r.device_id OR d2.id = r.device_id OR d2.mac_address = r.device_id "
+            + "OR d2.mac_address = r.mac_address LIMIT 1) AS deviceName "
+            + "FROM data_report_record r "
+            + "INNER JOIN (SELECT r2.device_id, r2.metric_key, "
+            + "DATE_FORMAT(DATE_ADD(r2.report_time, INTERVAL #{offsetHours} HOUR), #{grain}) AS bucket, "
+            + "MAX(r2.report_time) AS mt "
+            + "FROM data_report_record r2 WHERE r2.report_time >= #{since} AND FIND_IN_SET(r2.metric_key, #{keysCsv}) "
+            + "AND (#{viewAll} = 1 OR EXISTS (SELECT 1 FROM ai_device d WHERE d.user_id = #{userId} "
+            + "AND (d.client_id = r2.device_id OR d.id = r2.device_id OR d.mac_address = r2.device_id "
+            + "OR d.mac_address = r2.mac_address))) "
+            + "GROUP BY r2.device_id, r2.metric_key, "
+            + "DATE_FORMAT(DATE_ADD(r2.report_time, INTERVAL #{offsetHours} HOUR), #{grain})) t "
+            + "ON r.device_id = t.device_id AND r.metric_key = t.metric_key AND r.report_time = t.mt "
+            + "WHERE " + SCOPE_CONDITION
+            + " AND (#{restricted} = 0 OR FIND_IN_SET(LOWER(r.mac_address), #{idCsv}) "
+            + "OR FIND_IN_SET(LOWER(r.device_id), #{idCsv})) "
+            + "ORDER BY t.bucket ASC LIMIT 1500")
+    List<Map<String, Object>> selectMetricTrend(@Param("since") Date since, @Param("keysCsv") String keysCsv,
+            @Param("restricted") int restricted, @Param("idCsv") String idCsv, @Param("userId") Long userId,
+            @Param("viewAll") boolean viewAll, @Param("offsetHours") int offsetHours, @Param("grain") String grain);
+
     @Select("SELECT COUNT(*) FROM data_report_record r WHERE r.status = 0 AND r.report_time >= #{since} "
             + "AND FIND_IN_SET(r.metric_key, #{keysCsv}) AND " + SCOPE_CONDITION
             + " AND (#{restricted} = 0 OR FIND_IN_SET(LOWER(r.mac_address), #{idCsv}) "

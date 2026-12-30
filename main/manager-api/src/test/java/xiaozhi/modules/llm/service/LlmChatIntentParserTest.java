@@ -1,13 +1,21 @@
 package xiaozhi.modules.llm.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
+import cn.hutool.json.JSONUtil;
 import xiaozhi.modules.llm.dto.LlmChatMessageDTO;
 import xiaozhi.modules.llm.service.impl.LlmChatOrchestrator;
+import xiaozhi.modules.llm.vo.LlmChatChartVO;
+import xiaozhi.modules.llm.vo.LlmChatSeriesVO;
+import xiaozhi.modules.llm.vo.LlmChatSourceVO;
 
 class LlmChatIntentParserTest {
 
@@ -153,5 +161,67 @@ class LlmChatIntentParserTest {
 
         String question = LlmChatOrchestrator.questionOf(java.util.List.of(first, second));
         assertEquals("请分析环控数据", question);
+    }
+
+    @Test
+    void deviceHandoffKeepsPreviousDomainAndReadsNewDevice() {
+        LlmChatMessageDTO first = new LlmChatMessageDTO();
+        first.setRole("user");
+        first.setContent("近24小时水线有没有缺水");
+        LlmChatMessageDTO second = new LlmChatMessageDTO();
+        second.setRole("user");
+        second.setContent("换成3号栋");
+
+        String question = LlmChatOrchestrator.questionOf(java.util.List.of(first, second));
+        LlmChatIntent intent = LlmChatIntentParser.merge(null, LlmChatIntentParser.fromKeywords(question), question);
+        assertTrue(question.contains("水线"));
+        assertTrue(intent.domains().contains(LlmDataDomainCatalog.WATERLINE));
+        assertEquals("3号栋", intent.device());
+        assertFalse(intent.trend());
+    }
+
+    @Test
+    void trendWordsSelectTrendAggregation() {
+        LlmChatIntent intent = LlmChatIntentParser.fromKeywords("上周哪天产蛋最多");
+        assertTrue(intent.domains().contains(LlmDataDomainCatalog.EGG));
+        assertEquals(168, intent.hours());
+        assertTrue(intent.trend());
+        assertTrue(LlmMetricDictionary.trendKeys(LlmDataDomainCatalog.EGG).contains(LlmMetricDictionary.EGG_TOTAL));
+
+        LlmChatIntent model = LlmChatIntentParser.parse(
+                "{\"domains\":[\"egg\"],\"device\":\"\",\"hours\":0,\"aggregation\":\"latest\"}");
+        LlmChatIntent merged = LlmChatIntentParser.merge(model, intent, "上周哪天产蛋最多");
+        assertTrue(merged.trend());
+        assertEquals(168, merged.hours());
+    }
+
+    @Test
+    void deviceFromTextPrefersTheLastLine() {
+        assertEquals("3号栋", LlmChatIntentParser.deviceFromText("近24小时水线有没有缺水\n那3号栋"));
+        assertEquals("2舍", LlmChatIntentParser.deviceFromText("看看2舍"));
+        assertEquals("", LlmChatIntentParser.deviceFromText("上周产蛋量多少"));
+    }
+
+    @Test
+    void chartJsonKeepsCategories() {
+        LlmChatSourceVO source = new LlmChatSourceVO();
+        source.setDomain(LlmDataDomainCatalog.EGG);
+        source.setLabel("产蛋");
+        LlmChatChartVO chart = new LlmChatChartVO();
+        chart.setTitle("产蛋累计");
+        chart.setCategories(List.of("2026-12-01", "2026-12-02"));
+        LlmChatSeriesVO series = new LlmChatSeriesVO();
+        series.setName("1号栋");
+        List<Double> data = new ArrayList<>();
+        data.add(1.0);
+        data.add(2.0);
+        series.setData(data);
+        chart.setSeries(List.of(series));
+        source.setCharts(List.of(chart));
+
+        List<LlmChatSourceVO> back = JSONUtil.toList(JSONUtil.toJsonStr(List.of(source)), LlmChatSourceVO.class);
+        assertEquals("产蛋累计", back.get(0).getCharts().get(0).getTitle());
+        assertEquals(2, back.get(0).getCharts().get(0).getCategories().size());
+        assertEquals("1号栋", back.get(0).getCharts().get(0).getSeries().get(0).getName());
     }
 }

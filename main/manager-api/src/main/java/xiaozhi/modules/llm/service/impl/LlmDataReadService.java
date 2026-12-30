@@ -10,6 +10,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
+import java.util.TreeSet;
 
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
@@ -28,6 +30,9 @@ import xiaozhi.modules.device.vo.UserShowDeviceListVO;
 import xiaozhi.modules.llm.service.LlmChatIntent;
 import xiaozhi.modules.llm.service.LlmDataDomainCatalog;
 import xiaozhi.modules.llm.service.LlmDataReadResult;
+import xiaozhi.modules.llm.service.LlmMetricDictionary;
+import xiaozhi.modules.llm.vo.LlmChatChartVO;
+import xiaozhi.modules.llm.vo.LlmChatSeriesVO;
 import xiaozhi.modules.llm.vo.LlmChatSourceVO;
 import xiaozhi.modules.security.user.SecurityUser;
 import xiaozhi.modules.sys.service.UserDataScopeService;
@@ -45,6 +50,10 @@ public class LlmDataReadService {
     private static final int CHAT_EACH_SIDE = 40;
     private static final int PROMPT_SNIPPET = 200;
     private static final int ACCOUNT_LIST_LIMIT = 30;
+    private static final int TREND_HOUR_LIMIT = 48;
+    private static final int TREND_CHART_DEVICES = 5;
+    private static final int TREND_DIGEST_POINTS = 12;
+    private static final int CHINA_OFFSET_HOURS = 8;
 
     private final DataReportRecordDao dataReportRecordDao;
     private final AgentChatHistoryService agentChatHistoryService;
@@ -59,35 +68,48 @@ public class LlmDataReadService {
         DevicePick pick = resolveDevices(intent.device());
         for (String domain : intent.domains()) {
             int hours = intent.hours() > 0 ? intent.hours() : LlmDataDomainCatalog.defaultHours(domain);
+            boolean trend = intent.trend();
             if (LlmDataDomainCatalog.CHAT.equals(domain)) {
                 appendChat(digest, sources, pick, hours);
             } else if (LlmDataDomainCatalog.CLIMATE.equals(domain)) {
-                appendClimate(digest, sources, pick, hours);
+                appendClimate(digest, sources, pick, hours, trend);
             } else if (LlmDataDomainCatalog.ACCOUNT.equals(domain)) {
                 appendAccount(digest, sources);
             } else if (LlmDataDomainCatalog.RATIO.equals(domain)) {
-                appendRatio(digest, sources, pick, hours);
+                appendRatio(digest, sources, pick, hours, trend);
             } else if (LlmDataDomainCatalog.EGG.equals(domain)) {
-                appendEgg(digest, sources, pick, hours);
+                appendEgg(digest, sources, pick, hours, trend);
             } else {
-                appendMetrics(digest, sources, domain, pick, hours);
+                appendMetrics(digest, sources, domain, pick, hours, trend);
             }
         }
         return new LlmDataReadResult(digest.toString().trim(), sources);
     }
 
-    private void appendEgg(StringBuilder digest, List<LlmChatSourceVO> sources, DevicePick pick, int hours) {
+    private void appendEgg(StringBuilder digest, List<LlmChatSourceVO> sources, DevicePick pick, int hours,
+            boolean trend) {
         int start = digest.length();
         int sourceBefore = sources.size();
         digest.append("【产蛋】用户说的「产单量」按产蛋计数理解，系统没有单独的订单量表。\n");
-        appendMetrics(digest, sources, LlmDataDomainCatalog.EGG, pick, hours);
+        appendMetrics(digest, sources, LlmDataDomainCatalog.EGG, pick, hours, trend);
         // appendMetrics 已写入来源；把开头说明并入同一条 evidence
         if (sources.size() > sourceBefore) {
             sources.get(sources.size() - 1).setEvidence(digest.substring(start).trim());
         }
     }
 
-    private void appendRatio(StringBuilder digest, List<LlmChatSourceVO> sources, DevicePick pick, int hours) {
+    private void appendRatio(StringBuilder digest, List<LlmChatSourceVO> sources, DevicePick pick, int hours,
+            boolean trend) {
+        if (trend) {
+            int start = digest.length();
+            int sourceBefore = sources.size();
+            digest.append("【比值】系统没有「蛋料比」上报字段；同一时间桶内用鸡蛋累计÷鸡只耗料，未做单位换算。\n");
+            appendTrend(digest, sources, LlmDataDomainCatalog.RATIO, pick, hours);
+            if (sources.size() > sourceBefore) {
+                sources.get(sources.size() - 1).setEvidence(digest.substring(start).trim());
+            }
+            return;
+        }
         int start = digest.length();
         String label = LlmDataDomainCatalog.label(LlmDataDomainCatalog.RATIO);
         if (pick.unmatched()) {
@@ -258,12 +280,13 @@ public class LlmDataReadService {
         }
     }
 
-    private void appendClimate(StringBuilder digest, List<LlmChatSourceVO> sources, DevicePick pick, int hours) {
+    private void appendClimate(StringBuilder digest, List<LlmChatSourceVO> sources, DevicePick pick, int hours,
+            boolean trend) {
         int start = digest.length();
         int sourceBefore = sources.size();
         digest.append("【环控】已接入空气质量指数、TVOC、甲醛、一氧化碳、温度、湿度。")
                 .append("通风、二氧化碳、氨气仍没有上报字段，不要用灯光或水温代替。\n");
-        appendMetrics(digest, sources, LlmDataDomainCatalog.CLIMATE, pick, hours);
+        appendMetrics(digest, sources, LlmDataDomainCatalog.CLIMATE, pick, hours, trend);
         if (sources.size() > sourceBefore) {
             sources.get(sources.size() - 1).setEvidence(digest.substring(start).trim());
         }
@@ -340,7 +363,11 @@ public class LlmDataReadService {
     }
 
     private void appendMetrics(StringBuilder digest, List<LlmChatSourceVO> sources, String domain, DevicePick pick,
-            int hours) {
+            int hours, boolean trend) {
+        if (trend && !LlmMetricDictionary.trendKeys(domain).isEmpty()) {
+            appendTrend(digest, sources, domain, pick, hours);
+            return;
+        }
         int start = digest.length();
         String label = LlmDataDomainCatalog.label(domain);
         if (pick.unmatched()) {
@@ -417,6 +444,198 @@ public class LlmDataReadService {
             }
         }
         sources.add(source(domain, "近" + hours + "小时 · " + byDevice.size() + "台设备", digest, start));
+    }
+
+    private void appendTrend(StringBuilder digest, List<LlmChatSourceVO> sources, String domain, DevicePick pick,
+            int hours) {
+        int start = digest.length();
+        String label = LlmDataDomainCatalog.label(domain);
+        String grainWord = hours > TREND_HOUR_LIMIT ? "按天" : "按小时";
+        if (pick.unmatched()) {
+            digest.append("【").append(label).append("】没有找到名为「").append(pick.hint()).append("」的可见设备。\n");
+            sources.add(source(domain, "未找到设备", digest, start));
+            return;
+        }
+        List<String> keys = LlmMetricDictionary.trendKeys(domain);
+        Date since = new Date(System.currentTimeMillis() - hours * 3600_000L);
+        Long userId = userDataScopeService.currentUserId();
+        boolean viewAll = userDataScopeService.canViewAllUserData();
+        String grain = hours > TREND_HOUR_LIMIT ? "%Y-%m-%d" : "%Y-%m-%d %H:00";
+        List<Map<String, Object>> rows = dataReportRecordDao.selectMetricTrend(
+                since, String.join(",", keys), pick.restricted() ? 1 : 0, pick.idCsv(), userId, viewAll,
+                CHINA_OFFSET_HOURS, grain);
+
+        Map<String, String> deviceNames = new LinkedHashMap<>();
+        Map<String, Map<String, TreeMap<String, BigDecimal>>> values = new LinkedHashMap<>();
+        if (rows != null) {
+            for (Map<String, Object> row : rows) {
+                String deviceKey = deviceKey(row);
+                if (!values.containsKey(deviceKey) && values.size() >= LlmDataDomainCatalog.MAX_DEVICES) {
+                    continue;
+                }
+                BigDecimal value = toDecimal(row.get("value"));
+                String bucket = str(row.get("bucket"));
+                if (value == null || StringUtils.isBlank(bucket)) {
+                    continue;
+                }
+                deviceNames.putIfAbsent(deviceKey, displayName(row, pick));
+                values.computeIfAbsent(deviceKey, key -> new LinkedHashMap<>())
+                        .computeIfAbsent(str(row.get("metricKey")), key -> new TreeMap<>())
+                        .put(bucket, value);
+            }
+        }
+        if (LlmDataDomainCatalog.RATIO.equals(domain)) {
+            addComputedEggFeed(values);
+        }
+
+        digest.append("【").append(label).append("】近").append(hours).append("小时，").append(grainWord)
+                .append("，每个时间桶保留最后一条。");
+        digest.append(LlmMetricDictionary.trendNote(domain));
+        digest.append(pick.note()).append('\n');
+        if (values.isEmpty()) {
+            digest.append("该时间窗内没有").append(label).append("的趋势数据。不要编造数值。\n");
+            sources.add(source(domain, "近" + hours + "小时 · " + grainWord + " · 无数据", digest, start));
+            return;
+        }
+        List<String> metricOrder = new ArrayList<>(keys);
+        if (LlmDataDomainCatalog.RATIO.equals(domain)) {
+            metricOrder.add(LlmMetricDictionary.EGG_FEED_COMPUTED);
+        }
+        for (Map.Entry<String, Map<String, TreeMap<String, BigDecimal>>> device : values.entrySet()) {
+            digest.append("设备 ").append(deviceNames.getOrDefault(device.getKey(), device.getKey())).append("：\n");
+            for (String key : metricOrder) {
+                TreeMap<String, BigDecimal> points = device.getValue().get(key);
+                if (points == null || points.isEmpty()) {
+                    continue;
+                }
+                appendTrendSummary(digest, LlmMetricDictionary.labelOf(key), points);
+                if (digest.length() > DIGEST_BUDGET) {
+                    digest.append("（趋势摘录已达到长度上限）\n");
+                    break;
+                }
+            }
+            if (digest.length() > DIGEST_BUDGET) {
+                break;
+            }
+        }
+        if (values.size() > TREND_CHART_DEVICES) {
+            digest.append("曲线只画前 ").append(TREND_CHART_DEVICES).append(" 台设备。\n");
+        }
+        Long abnormal = dataReportRecordDao.countAbnormalMetrics(
+                since, String.join(",", keys), pick.restricted() ? 1 : 0, pick.idCsv(), userId, viewAll);
+        digest.append("时间窗内这些指标的异常条数：").append(abnormal == null ? 0 : abnormal).append("。\n");
+
+        LlmChatSourceVO vo = source(domain,
+                "近" + hours + "小时 · " + grainWord + " · " + values.size() + "台设备", digest, start);
+        List<LlmChatChartVO> charts = buildTrendCharts(metricOrder, deviceNames, values);
+        if (!charts.isEmpty()) {
+            vo.setCharts(charts);
+        }
+        sources.add(vo);
+    }
+
+    private static void addComputedEggFeed(Map<String, Map<String, TreeMap<String, BigDecimal>>> values) {
+        for (Map<String, TreeMap<String, BigDecimal>> metrics : values.values()) {
+            TreeMap<String, BigDecimal> eggs = metrics.get(LlmMetricDictionary.EGG_TOTAL);
+            TreeMap<String, BigDecimal> feed = metrics.get(LlmMetricDictionary.FEED_CONSUMPTION);
+            if (eggs == null || feed == null) {
+                continue;
+            }
+            TreeMap<String, BigDecimal> computed = new TreeMap<>();
+            for (Map.Entry<String, BigDecimal> egg : eggs.entrySet()) {
+                BigDecimal used = feed.get(egg.getKey());
+                if (used == null || used.compareTo(BigDecimal.ZERO) == 0 || egg.getValue() == null) {
+                    continue;
+                }
+                computed.put(egg.getKey(), egg.getValue().divide(used, 4, java.math.RoundingMode.HALF_UP));
+            }
+            if (!computed.isEmpty()) {
+                metrics.put(LlmMetricDictionary.EGG_FEED_COMPUTED, computed);
+            }
+        }
+    }
+
+    private static void appendTrendSummary(StringBuilder digest, String label, TreeMap<String, BigDecimal> points) {
+        BigDecimal min = null;
+        BigDecimal max = null;
+        String minAt = "";
+        String maxAt = "";
+        for (Map.Entry<String, BigDecimal> point : points.entrySet()) {
+            if (min == null || point.getValue().compareTo(min) < 0) {
+                min = point.getValue();
+                minAt = point.getKey();
+            }
+            if (max == null || point.getValue().compareTo(max) > 0) {
+                max = point.getValue();
+                maxAt = point.getKey();
+            }
+        }
+        digest.append("- ").append(label)
+                .append("：最低 ").append(number(min)).append("（").append(minAt).append("），最高 ")
+                .append(number(max)).append("（").append(maxAt).append("），共 ")
+                .append(points.size()).append(" 个点\n");
+        int shown = 0;
+        for (Map.Entry<String, BigDecimal> point : points.entrySet()) {
+            if (shown >= TREND_DIGEST_POINTS) {
+                digest.append("  …其余 ").append(points.size() - shown).append(" 个点见曲线\n");
+                break;
+            }
+            digest.append("  ").append(point.getKey()).append('=').append(number(point.getValue())).append('\n');
+            shown++;
+        }
+    }
+
+    private static List<LlmChatChartVO> buildTrendCharts(List<String> metricOrder, Map<String, String> deviceNames,
+            Map<String, Map<String, TreeMap<String, BigDecimal>>> values) {
+        List<LlmChatChartVO> charts = new ArrayList<>();
+        List<String> devices = new ArrayList<>();
+        for (String deviceKey : values.keySet()) {
+            if (devices.size() >= TREND_CHART_DEVICES) {
+                break;
+            }
+            devices.add(deviceKey);
+        }
+        for (String key : metricOrder) {
+            TreeSet<String> buckets = new TreeSet<>();
+            int points = 0;
+            for (String deviceKey : devices) {
+                TreeMap<String, BigDecimal> series = values.get(deviceKey).get(key);
+                if (series == null) {
+                    continue;
+                }
+                buckets.addAll(series.keySet());
+                points += series.size();
+            }
+            if (points < 2 || buckets.size() < 2) {
+                continue;
+            }
+            LlmChatChartVO chart = new LlmChatChartVO();
+            chart.setTitle(LlmMetricDictionary.labelOf(key));
+            chart.setUnit(LlmMetricDictionary.unitOf(key));
+            chart.setCategories(new ArrayList<>(buckets));
+            List<LlmChatSeriesVO> seriesList = new ArrayList<>();
+            for (String deviceKey : devices) {
+                TreeMap<String, BigDecimal> series = values.get(deviceKey).get(key);
+                if (series == null || series.isEmpty()) {
+                    continue;
+                }
+                LlmChatSeriesVO line = new LlmChatSeriesVO();
+                line.setName(deviceNames.getOrDefault(deviceKey, deviceKey));
+                List<Double> data = new ArrayList<>();
+                for (String bucket : buckets) {
+                    BigDecimal value = series.get(bucket);
+                    data.add(value == null ? null : value.doubleValue());
+                }
+                line.setData(data);
+                seriesList.add(line);
+            }
+            if (seriesList.isEmpty()) {
+                continue;
+            }
+            chart.setSeries(seriesList);
+            charts.add(chart);
+        }
+        return charts;
     }
 
     private DevicePick resolveDevices(String hint) {

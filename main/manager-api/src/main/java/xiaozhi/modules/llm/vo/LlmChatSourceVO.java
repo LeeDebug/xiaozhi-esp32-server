@@ -1,5 +1,7 @@
 package xiaozhi.modules.llm.vo;
 
+import java.util.List;
+
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
@@ -18,4 +20,7 @@ public class LlmChatSourceVO {
 
     @Schema(description = "本轮实际交给模型的数据明细，供页面核对")
     private String evidence;
+
+    @Schema(description = "趋势曲线。问当前值时为空，点与明细来自同一次查询")
+    private List<LlmChatChartVO> charts;
 }

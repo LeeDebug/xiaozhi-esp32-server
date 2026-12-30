@@ -97,7 +97,7 @@
                 :class="item.role"
               >
                 <div class="avatar">{{ item.role === 'user' ? $t('aiChat.you') : 'AI' }}</div>
-                <div class="bubble-wrap">
+                <div class="bubble-wrap" :class="{ 'has-chart': chartsOf(item).length }">
                   <div v-if="item.sources && item.sources.length" class="sources">
                     <span class="source-label">{{ $t('aiChat.readPrefix') }}</span>
                     <span v-for="source in item.sources" :key="source.domain" class="source-chip">
@@ -107,6 +107,11 @@
                       {{ $t('aiChat.viewEvidence') }}
                     </button>
                   </div>
+                  <llm-chat-chart
+                    v-for="(chart, chartIndex) in chartsOf(item)"
+                    :key="'chart-' + index + '-' + chartIndex"
+                    :chart="chart"
+                  />
                   <div
                     v-if="item.role === 'assistant'"
                     class="bubble markdown"
@@ -171,6 +176,7 @@
 
 <script>
 import HeaderBar from '@/components/HeaderBar.vue'
+import LlmChatChart from '@/components/LlmChatChart.vue'
 import llmChat from '@/apis/module/llmChat.js'
 import { renderMarkdown } from '@/utils/renderMarkdown'
 
@@ -184,7 +190,7 @@ function formatNow() {
 
 export default {
   name: 'LlmChat',
-  components: { HeaderBar },
+  components: { HeaderBar, LlmChatChart },
   data() {
     return {
       draft: '',
@@ -349,6 +355,14 @@ export default {
     openEvidence(item) {
       this.evidenceSources = (item && item.sources) || []
       this.evidenceVisible = true
+    },
+    chartsOf(item) {
+      const charts = []
+      const sources = (item && item.sources) || []
+      sources.forEach((source) => {
+        if (source && Array.isArray(source.charts)) charts.push(...source.charts)
+      })
+      return charts
     },
     onEnter(event) {
       if (event.shiftKey) return
@@ -796,6 +810,10 @@ export default {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.bubble-wrap.has-chart {
+  max-width: min(880px, 94%);
 }
 
 .sources {
