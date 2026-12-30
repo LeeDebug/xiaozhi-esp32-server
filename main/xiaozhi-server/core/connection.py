@@ -76,15 +76,15 @@ DIRECT_ANSWER_TOOL = {
     },
 }
 
-# 递归汇总轮（工具结果已写入对话、只需 LLM 把结果组织成自然语言）是否跳过下发工具定义。
-# 背景：每轮 LLM 请求都会重发「7099 字系统提示 + 全部工具 schema」，这些 schema 在汇总轮
-# 完全用不上，却会显著增加 prefill token 数、抬高首包延迟(TTFT)。
-# 说明：跳过 tools 后本轮走纯文本流式接口 response()，模型无法再次调用工具，
-#      即「一次工具调用 -> 汇总回答」的场景无损，但连续多步工具链会在此中断。
-#      项目里 depth>=MAX_DEPTH 的强制回答路径原本就是「不带 tools + 历史含 tool 消息」，
-#      说明该组合在本项目与所用 LLM 上是合法可用的。
-# 回退：把本常量改为 False，或在配置中设置 skip_tools_on_recursive_round: false。
-SKIP_TOOLS_ON_RECURSIVE_ROUND = True
+# 递归汇总轮（工具结果已写入对话）是否跳过下发工具定义。
+# 背景：每轮 LLM 请求都会重发「7099 字系统提示 + 全部工具 schema」，曾尝试在汇总轮跳过以
+# 降低 prefill token 数与首包延迟(TTFT)。
+# 回退原因：跳过 tools 后本轮走纯文本流式接口 response()，连续多步工具链（如先查灯状态再开灯）
+#      会在汇总轮中断；deepseek-flash 会按原生 DSML 标记输出工具调用文本，被当成普通回复
+#      送进 TTS 朗读并写入聊天记录，而目标工具并不会实际执行。
+# 默认关闭该优化；仅在确认只需「一次工具调用 -> 汇总回答」时，才可通过配置
+#      skip_tools_on_recursive_round: true 开启。
+SKIP_TOOLS_ON_RECURSIVE_ROUND = False
 
 
 class ConnectionHandler:
